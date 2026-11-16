@@ -3,19 +3,19 @@
   "license": "CC BY-SA 4.0",
   "attribution": "Route list from the \"Airlines and destinations\" tables of English Wikipedia airport articles (Wikipedia contributors, CC BY-SA 4.0); airport details from OurAirports (public domain) and Wikidata (CC0); time zones from GeoNames (CC BY 4.0).",
   "meta": {
-    "builtAt": "2026-11-09T15:38:32Z",
-    "routeCount": 407,
+    "builtAt": "2026-11-16T15:14:16Z",
+    "routeCount": 406,
     "airportCount": 41,
     "sources": [
-      {"hub":"YYZ","title":"Toronto Pearson International Airport","revid":1384584122,"url":"https://en.wikipedia.org/w/index.php?oldid=1384584122","routes":155},
-      {"hub":"YUL","title":"Montréal–Trudeau International Airport","revid":1383957349,"url":"https://en.wikipedia.org/w/index.php?oldid=1383957349","routes":128},
+      {"hub":"YYZ","title":"Toronto Pearson International Airport","revid":1386005074,"url":"https://en.wikipedia.org/w/index.php?oldid=1386005074","routes":154},
+      {"hub":"YUL","title":"Montréal–Trudeau International Airport","revid":1384721395,"url":"https://en.wikipedia.org/w/index.php?oldid=1384721395","routes":128},
       {"hub":"YVR","title":"Vancouver International Airport","revid":1383737204,"url":"https://en.wikipedia.org/w/index.php?oldid=1383737204","routes":72},
-      {"hub":"YYC","title":"Calgary International Airport","revid":1383311769,"url":"https://en.wikipedia.org/w/index.php?oldid=1383311769","routes":13},
-      {"hub":"YOW","title":"Ottawa Macdonald–Cartier International Airport","revid":1384209106,"url":"https://en.wikipedia.org/w/index.php?oldid=1384209106","routes":18},
+      {"hub":"YYC","title":"Calgary International Airport","revid":1385989876,"url":"https://en.wikipedia.org/w/index.php?oldid=1385989876","routes":13},
+      {"hub":"YOW","title":"Ottawa Macdonald–Cartier International Airport","revid":1384693132,"url":"https://en.wikipedia.org/w/index.php?oldid=1384693132","routes":18},
       {"hub":"YHZ","title":"Halifax Stanfield International Airport","revid":1384297153,"url":"https://en.wikipedia.org/w/index.php?oldid=1384297153","routes":17},
-      {"hub":"YEG","title":"Edmonton International Airport","revid":1384131128,"url":"https://en.wikipedia.org/w/index.php?oldid=1384131128","routes":9},
+      {"hub":"YEG","title":"Edmonton International Airport","revid":1386004869,"url":"https://en.wikipedia.org/w/index.php?oldid=1386004869","routes":9},
       {"hub":"YWG","title":"Winnipeg Richardson International Airport","revid":1382077328,"url":"https://en.wikipedia.org/w/index.php?oldid=1382077328","routes":8},
-      {"hub":"YQB","title":"Québec City Jean Lesage International Airport","revid":1384683968,"url":"https://en.wikipedia.org/w/index.php?oldid=1384683968","routes":10},
+      {"hub":"YQB","title":"Québec City Jean Lesage International Airport","revid":1385597651,"url":"https://en.wikipedia.org/w/index.php?oldid=1385597651","routes":10},
       {"hub":"YTZ","title":"Billy Bishop Toronto City Airport","revid":1384671683,"url":"https://en.wikipedia.org/w/index.php?oldid=1384671683","routes":6}
     ]
   },
@@ -468,7 +468,6 @@
     "YYZ-YYG": ["R",0,null,null,null],
     "YYZ-YYJ": ["AR",0,null,null,null],
     "YYZ-YYT": ["AR",0,null,null,null],
-    "YYZ-ZIH": ["R",1,null,null,null],
     "YYZ-ZRH": ["A",0,null,null,null]
   }
 }

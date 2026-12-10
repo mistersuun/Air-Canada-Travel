@@ -36,6 +36,7 @@ import { TicketComponent } from './ticket.component';
 import { OptionRowComponent } from './option-row.component';
 import { OnTheDayComponent } from '../../ui/on-the-day.component';
 import { ReturnSummaryComponent } from './return-summary.component';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /** Other options listed before "Show all". */
 export const OPTIONS_SHOWN = 4;
@@ -60,7 +61,7 @@ export { homeByFor } from '../../planner/round-trip';
 @Component({
   selector: 'app-flight-page',
   standalone: true,
-  imports: [
+  imports: [HomeButtonComponent,
     OnTheDayComponent, RouterLink, IconComponent, SegComponent, WeekStripComponent, TicketComponent, OptionRowComponent, ReturnSummaryComponent,
     FactsCardComponent, FunFactCardComponent, LoadNotesComponent, OutcomePromptComponent, GlassSheetComponent, LiveStatusComponent,
   ],
@@ -74,9 +75,12 @@ export { homeByFor } from '../../planner/round-trip';
               <app-icon name="arrow-left" [size]="18" />
             </button>
             <h1 class="ui-h3">{{ t('flight.title') }}</h1>
-            <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
-              <app-icon name="share" [size]="18" />
-            </button>
+            <span class="ui-circs">
+              <app-home-button />
+              <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
+                <app-icon name="share" [size]="18" />
+              </button>
+            </span>
           </div>
           <p class="ctx ui-sub tn">{{ hub() }} → {{ dest() }} · {{ destCity() }}</p>
 
@@ -580,7 +584,7 @@ export class FlightPage {
     const target = nextFlightDate(this.hub(), this.dest(), from);
     this.state.jumpToCoverage(target);
     if (target) this.goDate(target);
-    else void this.router.navigate(destPath(this.dest()), { queryParams: this.state.globalParams() });
+    else void this.state.goUp(destPath(this.dest()), { queryParams: this.state.globalParams() });
   }
 
   addToTrip(): void {

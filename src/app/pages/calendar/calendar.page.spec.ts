@@ -243,12 +243,14 @@ describe('CalendarPage', () => {
     expect(state.selectedDateKey()).toBe('2026-10-20');
     expect(nav).toHaveBeenLastCalledWith(['/plan', 'LHR'], {
       queryParams: expect.objectContaining({ dep: '2026-10-20', ret: '2026-10-27', out: 'AC864', back: 'AC865', day: '2026-10-20' }),
+      replaceUrl: true, // the picker hands its history entry to the plan
     });
     nav.mockClear();
     cmp.pick('2026-10-08'); // restart: one way
     cmp.done();
     expect(nav).toHaveBeenLastCalledWith(['/plan', 'LHR'], {
       queryParams: expect.not.objectContaining({ ret: expect.anything(), back: expect.anything() }),
+      replaceUrl: true,
     });
     expect(nav.mock.lastCall![1]!.queryParams).toMatchObject({ dep: '2026-10-08', out: 'AC864' });
   });

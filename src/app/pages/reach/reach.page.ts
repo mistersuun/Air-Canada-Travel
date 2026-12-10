@@ -18,6 +18,7 @@ import { flightsOn, nextFlightDate } from '../../utils/week';
 import { GatewayRow, ReachParams, dayLabel, formatHome, gatewayRow, parseHome, readReachParams, reachQueryParams } from './reach-model';
 import { reachPlace } from './reach-place';
 import { reachTitle } from './reach-title';
+import { UpLinkDirective } from '../../ui/up-link.directive';
 
 type Editing = 'dep' | 'home' | 'hub';
 
@@ -30,7 +31,7 @@ type Editing = 'dep' | 'home' | 'hub';
 @Component({
   selector: 'app-reach-page',
   standalone: true,
-  imports: [RouterLink, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent],
+  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare reach">
@@ -109,7 +110,7 @@ type Editing = 'dep' | 'home' | 'hub';
                 <div class="ui-card list">
                   @for (r of rows(); track r.code) {
                     @if (r.flight) {
-                      <a class="row" [routerLink]="gw(r.code)" [queryParams]="linkParams()">
+                      <a class="row" [appUp]="gw(r.code)" [queryParams]="linkParams()">
                         <app-dest-photo class="th" [code]="r.code" size="thumb" />
                         <div class="rt">
                           <div class="nm"><b>{{ t('format.via', { hubs: r.city }) }}</b><span class="c">{{ r.code }}</span></div>
@@ -121,7 +122,7 @@ type Editing = 'dep' | 'home' | 'hub';
                         <app-icon class="chev" name="chevron-right" [size]="16" />
                       </a>
                     } @else if (r.nextDateKey) {
-                      <a class="row idle" [routerLink]="gw(r.code)" [queryParams]="paramsOn(r.nextDateKey)">
+                      <a class="row idle" [appUp]="gw(r.code)" [queryParams]="paramsOn(r.nextDateKey)">
                         <app-dest-photo class="th" [code]="r.code" size="thumb" />
                         <div class="rt">
                           <div class="nm"><b>{{ t('format.via', { hubs: r.city }) }}</b><span class="c">{{ r.code }}</span></div>
@@ -142,7 +143,7 @@ type Editing = 'dep' | 'home' | 'hub';
                   @if (showUnknown()) {
                     @for (r of unknownRows(); track r.code) {
                       @if (r.flight || r.nextDateKey) {
-                        <a class="row idle" [routerLink]="gw(r.code)" [queryParams]="r.flight ? linkParams() : paramsOn(r.nextDateKey!)">
+                        <a class="row idle" [appUp]="gw(r.code)" [queryParams]="r.flight ? linkParams() : paramsOn(r.nextDateKey!)">
                           <app-dest-photo class="th" [code]="r.code" size="thumb" />
                           <div class="rt">
                             <div class="nm"><b>{{ t('format.via', { hubs: r.city }) }}</b><span class="c">{{ r.code }}</span></div>
@@ -397,7 +398,7 @@ export class ReachPage {
   protected toExplore(e: Event): void {
     const v = (e.target as HTMLInputElement).value;
     this.state.setQuery(v);
-    void this.router.navigate(['/'], { queryParams: this.state.globalParams() }).then(ok => {
+    void this.state.goUp(['/'], { queryParams: this.state.globalParams() }).then(ok => {
       if (!ok) return;
       const field = this.doc.querySelector<HTMLInputElement>('input[data-search-input]');
       field?.focus();

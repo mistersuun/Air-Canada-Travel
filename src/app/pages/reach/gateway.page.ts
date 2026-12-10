@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { IconComponent, IconName } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { airportEnd, arrivalAtGoal, onwardLinks, placeEnd } from '../../places/ground';
@@ -23,6 +23,8 @@ import {
 } from './reach-model';
 import { reachPlace } from './reach-place';
 import { reachTitle } from './reach-title';
+import { UpLinkDirective } from '../../ui/up-link.directive';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /**
  * One gateway door to door (/reach/:place/:code, mockup g1 bottom): the
@@ -34,7 +36,7 @@ import { reachTitle } from './reach-title';
 @Component({
   selector: 'app-gateway-page',
   standalone: true,
-  imports: [RouterLink, IconComponent, DestPhotoComponent, ProvenanceTagComponent],
+  imports: [HomeButtonComponent, UpLinkDirective, IconComponent, DestPhotoComponent, ProvenanceTagComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="gw">
@@ -42,10 +44,13 @@ import { reachTitle } from './reach-title';
         <app-dest-photo class="hero__img" [code]="code()" size="hero" eager [alt]="photoAlt()" (photoShown)="heroShown.set($event)" />
         <div class="hero__bar">
           <button type="button" class="ui-circ" [attr.aria-label]="t('places.reach.back')" (click)="back()"><app-icon name="arrow-left" [size]="18" /></button>
+          <span class="ui-circs">
+          <app-home-button [glass]="false" />
           <button type="button" class="ui-circ star" [attr.aria-pressed]="isFav()"
                   [attr.aria-label]="isFav() ? t('places.reach.unsave', { city: city() }) : t('places.reach.save', { city: city() })" (click)="state.toggleFavourite(code())">
             <app-icon name="star" [size]="18" [filled]="isFav()" />
           </button>
+          </span>
         </div>
         @if (heroShown() && credit(); as c) {
           <p class="credit">
@@ -144,7 +149,7 @@ import { reachTitle } from './reach-title';
             } @else {
               <section class="ui-card card" role="status">
                 <p class="ui-sub">{{ t('places.reach.notNear', { code: code(), place: placeName() }) }}</p>
-                <a class="ui-btn ui-btn--dark ui-btn--sm" [routerLink]="reach()" [queryParams]="linkParams()">{{ t('places.reach.seeWays', { place: placeName() }) }}</a>
+                <a class="ui-btn ui-btn--dark ui-btn--sm" [appUp]="reach()" [queryParams]="linkParams()">{{ t('places.reach.seeWays', { place: placeName() }) }}</a>
               </section>
             }
           }

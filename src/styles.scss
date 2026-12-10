@@ -290,6 +290,9 @@ img, svg { display: block; }
   }
 }
 
+// A right-aligned group of header circle buttons.
+.ui-circs { display: inline-flex; align-items: center; gap: 8px; }
+
 // 44px circle button (the minimum tap size). On photos by default; --glass off photos.
 .ui-circ {
   width: 44px;

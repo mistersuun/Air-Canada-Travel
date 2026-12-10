@@ -2,7 +2,7 @@ import {
   DOCUMENT, DestroyRef, Injectable, InjectionToken, Signal, computed, effect, inject, signal, untracked,
 } from '@angular/core';
 import { PlatformLocation } from '@angular/common';
-import { NavigationEnd, NavigationStart, Params, Router } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationExtras, NavigationStart, Params, Router } from '@angular/router';
 import { HUBS, Hub } from '../data/destinations';
 import { Coverage, getCoverage, loadSchedules } from '../data/schedule-index';
 import { loadRouteNetwork } from '../data/route-network';
@@ -154,12 +154,19 @@ export class AppStateService {
 
   /** The current path without query or fragment ('/', '/to/LIS', '/flight/LIS/2026-10-01/AC812'). */
   readonly path = signal<string>('/');
-  /** Push navigations made inside the app (Back stays in the app when > 0). */
-  private pushes = 0;
-  /** True when boot staged an in-app entry under a deep link (see shell/deep-link.ts). */
-  private stagedBack = false;
+  /**
+   * Paths of the history entries this app knows about, oldest first, ending at
+   * the current page. Pushes append, replaceUrl swaps the last, a popstate
+   * (browser / OS Back or Forward) pops or appends. Its length minus one is the
+   * in-app Back depth.
+   */
+  private readonly trail = signal<string[]>(['/']);
   /** Set on an imperative push NavigationStart, consumed on NavigationEnd. */
   private pendingPush = false;
+  /** Set on a popstate NavigationStart: +1 forward, -1 back; consumed on NavigationEnd. */
+  private pendingPop: 1 | -1 | 0 = 0;
+  /** The router's page id of the entry on screen (history.state), to tell Back from Forward. */
+  private pageId: number | null = null;
 
   // ── Derived ───────────────────────────────────────────────────────────────
   /** The hub, read together with scheduleRev so late-arriving schedules recompute whatever calls the engine. */
@@ -318,6 +325,7 @@ export class AppStateService {
   constructor() {
     this.applyUrl(parseUrlState(this.platformLocation.search ?? ''));
     this.path.set(this.platformLocation.pathname || '/');
+    this.trail.set([this.path()]);
 
     // A different hub can mean a different date: roll an untouched week forward without waiting for the next tick.
     effect(() => {
@@ -336,12 +344,15 @@ export class AppStateService {
         const nav = this.router.currentNavigation();
         if (e.navigationTrigger === 'imperative' && !nav?.extras.replaceUrl && !nav?.extras.skipLocationChange) {
           this.pendingPush = true;
+        } else if (e.navigationTrigger === 'popstate') {
+          const rs = e.restoredState as { ɵrouterPageId?: number; navigationId?: number } | null | undefined;
+          const id = rs?.ɵrouterPageId ?? rs?.navigationId;
+          this.pendingPop = id !== undefined && this.pageId !== null && id > this.pageId ? 1 : -1;
         }
       } else if (e instanceof NavigationEnd) {
         const url = this.router.parseUrl(e.urlAfterRedirects);
         const path = '/' + (url.root.children['primary']?.segments.map(s => s.path).join('/') ?? '');
-        if (this.pendingPush && path !== this.path()) this.pushes++;
-        this.pendingPush = false;
+        this.recordEntry(path);
         this.path.set(path);
         // A page link (or Back) can land on a URL without the global keys, or
         // with stale ones: the state wins, rewritten with replaceUrl once this
@@ -529,9 +540,53 @@ export class AppStateService {
     void this.router.navigate(destPath(code), { queryParams: this.globalParams() });
   }
 
+  /** Keeps `trail` in step with the browser history after a navigation. */
+  private recordEntry(path: string): void {
+    const pop = this.pendingPop;
+    const push = this.pendingPush && path !== this.path();
+    this.pendingPop = 0;
+    this.pendingPush = false;
+    const st = this.win?.history?.state as { ɵrouterPageId?: number; navigationId?: number } | null | undefined;
+    this.pageId = st?.ɵrouterPageId ?? st?.navigationId ?? null;
+    this.trail.update(t => {
+      if (pop === -1) return t.length > 1 ? t.slice(0, -1) : [path];
+      if (pop === 1 || push) return [...t, path];
+      return [...t.slice(0, -1), path];
+    });
+  }
+
   /** True when Back would stay inside the app. */
   canGoBack(): boolean {
-    return this.stagedBack || this.pushes > 0;
+    return this.trail().length > 1;
+  }
+
+  /** True when the previous in-app history entry is `commands`' page (Back would land on it). */
+  isPrevious(commands: readonly unknown[]): boolean {
+    const t = this.trail();
+    return t.length > 1 && t[t.length - 2] === commandsPath(commands);
+  }
+
+  /**
+   * Go to a page that may already be the previous history entry (an ancestor we
+   * came from): then step Back to it and apply the new query there in place,
+   * so a cycle (plan, Change, Done) never grows the history. Else a normal push.
+   */
+  goUp(commands: readonly unknown[], extras: NavigationExtras = {}): Promise<boolean> {
+    if (this.win && this.isPrevious(commands)) {
+      return new Promise<boolean>(resolve => {
+        const sub = this.router.events.subscribe(e => {
+          if (e instanceof NavigationEnd) {
+            sub.unsubscribe();
+            void this.router.navigate(commands as unknown[], { ...extras, replaceUrl: true }).then(resolve);
+          } else if (e instanceof NavigationCancel || e instanceof NavigationError) {
+            sub.unsubscribe();
+            resolve(false);
+          }
+        });
+        this.win!.history.back();
+      });
+    }
+    return this.router.navigate(commands as unknown[], extras);
   }
 
   /**
@@ -540,17 +595,17 @@ export class AppStateService {
    */
   goBack(fallback: readonly unknown[] = ['/']): void {
     if (this.canGoBack() && this.win) {
-      if (this.pushes > 0) this.pushes--;
-      else this.stagedBack = false;
       this.win.history.back();
       return;
     }
-    void this.router.navigate(fallback as unknown[], { queryParams: this.globalParams() });
+    // Nothing of ours underneath (reload, PWA reopen): replace this entry with the
+    // parent page, so Back and forward links can never ping-pong between the two.
+    void this.router.navigate(fallback as unknown[], { queryParams: this.globalParams(), replaceUrl: true });
   }
 
   /** Called once at boot when shell/deep-link.ts staged an in-app entry under the landing URL. */
   markStagedBack(): void {
-    this.stagedBack = true;
+    this.trail.update(t => ['/', ...t]);
   }
 
   /** Recompute today (tab became visible, possibly after midnight) and roll the week forward if untouched. */
@@ -612,4 +667,10 @@ export class AppStateService {
 /** True when the selected day, or else the whole week, is before `today`. */
 export function isPastSelection(week: string, day: string | null, today: string): boolean {
   return day ? day < today : addDays(week, 6) < today;
+}
+
+/** '/reach/LHR' for ['/reach', 'LHR'] (the path a router link or navigate() would land on). */
+function commandsPath(commands: readonly unknown[]): string {
+  const p = commands.filter(c => typeof c === 'string' || typeof c === 'number').join('/').replace(/\/{2,}/g, '/');
+  return p.startsWith('/') ? p : '/' + p;
 }

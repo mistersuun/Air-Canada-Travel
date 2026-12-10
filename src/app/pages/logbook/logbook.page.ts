@@ -13,6 +13,7 @@ import { hubDisplayName } from '../../ui/format';
 import { airportName } from '../../utils/airports';
 import { regionVar } from '../../utils/region-color';
 import { formatKey } from '../../utils/time';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /**
  * Logbook (/logbook): what you have flown, counted from boarded flights
@@ -24,14 +25,14 @@ import { formatKey } from '../../utils/time';
 @Component({
   selector: 'app-logbook-page',
   standalone: true,
-  imports: [IconComponent],
+  imports: [HomeButtonComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare lb">
       <header class="lb__head">
         <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('trips.detail.back')" (click)="back()"><app-icon name="arrow-left" [size]="18" /></button>
         <h1 class="ui-h3">{{ t('logbook.title') }}</h1>
-        <span class="lb__sp" aria-hidden="true"></span>
+        <app-home-button />
       </header>
 
       @let s = stats();

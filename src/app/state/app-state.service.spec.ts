@@ -32,6 +32,9 @@ const TEST_ROUTES = [
   { path: '', component: BlankPage },
   { path: 'to/:code', component: BlankPage },
   { path: 'map', component: BlankPage },
+  { path: 'plan/:code', component: BlankPage },
+  { path: 'calendar/:code', component: BlankPage },
+  { path: 'flight/:code', component: BlankPage },
   { path: '**', redirectTo: '' },
 ];
 
@@ -430,6 +433,91 @@ describe('AppStateService', () => {
       state.goBack(['/map']);
       await settle();
       expect(window.location.pathname).toBe('/map');
+    });
+
+    /** Waits for the popstate a history.back() raises, then for the router to settle. */
+    async function back(state: AppStateService): Promise<void> {
+      const popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      state.goBack(['/']);
+      await popped;
+      await settle();
+    }
+
+    it('a deep link with no history falls back by replacing the entry, so Back cannot ping-pong', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      await router.navigate(['/flight', 'LIS'], { replaceUrl: true });
+      await settle();
+      expect(state.canGoBack()).toBe(false);
+      const len = window.history.length;
+      state.goBack(['/to', 'LIS']);
+      await settle();
+      expect(window.location.pathname).toBe('/to/LIS');
+      expect(window.history.length).toBe(len);
+      expect(state.canGoBack()).toBe(false);
+      state.goBack(['/']);
+      await settle();
+      expect(window.location.pathname).toBe('/');
+      expect(window.history.length).toBe(len);
+    });
+
+    it('a popstate (browser or OS Back) decrements the in-app depth', async () => {
+      const { state } = await boot();
+      state.goToDestination('LHR');
+      await settle();
+      expect(state.canGoBack()).toBe(true);
+      const popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.back(); // the OS back gesture, not the in-app button
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/');
+      expect(state.canGoBack()).toBe(false);
+      // the in-app Back on the first entry now uses the fallback instead of leaving the app
+      state.goBack(['/map']);
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+    });
+
+    it('replaceUrl navigations do not change the depth', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      await router.navigate(['/map'], { replaceUrl: true });
+      await settle();
+      expect(state.canGoBack()).toBe(false);
+      state.goToDestination('LHR');
+      await settle();
+      await router.navigate(['/to', 'LIS'], { replaceUrl: true });
+      await settle();
+      await back(state);
+      expect(window.location.pathname).toBe('/map');
+      expect(state.canGoBack()).toBe(false);
+    });
+
+    it('goUp to the previous entry steps back and updates it in place (calendar Done to plan)', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      state.goToDestination('LIS');
+      await settle();
+      await router.navigate(['/plan', 'LIS'], { queryParams: { dep: '2026-10-05' } });
+      await settle();
+      await router.navigate(['/calendar', 'LIS']);
+      await settle();
+      const len = window.history.length;
+      await state.goUp(['/plan', 'LIS'], { queryParams: { dep: '2026-10-09' } });
+      await settle();
+      expect(window.location.pathname).toBe('/plan/LIS');
+      expect(new URLSearchParams(search()).get('dep')).toBe('2026-10-09');
+      // Change again and Done again: still the same two entries above the destination
+      for (let i = 0; i < 3; i++) {
+        await state.goUp(['/calendar', 'LIS']);
+        await settle();
+        expect(window.location.pathname).toBe('/calendar/LIS');
+        await state.goUp(['/plan', 'LIS'], { queryParams: { dep: '2026-10-1' + i } });
+        await settle();
+      }
+      expect(window.history.length).toBeLessThanOrEqual(len);
+      await back(state);
+      expect(window.location.pathname).toBe('/to/LIS');
     });
 
     it('a staged deep link counts as an in-app Back', async () => {

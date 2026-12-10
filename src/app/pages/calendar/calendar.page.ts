@@ -27,6 +27,7 @@ import {
   pickable, seeLabel, type CalField, type ChooserRow, type HomeBasis, type Peek,
 } from './cal-model';
 import { CalListMonthComponent, CalMonthComponent } from './cal-month.component';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /** Months rendered eagerly; the rest wait for the viewport (@defer). */
 const EAGER_MONTHS = 3;
@@ -69,7 +70,7 @@ function writeLegendOpen(open: boolean): void {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
+  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wash" aria-hidden="true"></div>
@@ -207,6 +208,7 @@ function writeLegendOpen(open: boolean): void {
           <button type="button" class="ui-circ ui-circ--glass back" [attr.aria-label]="t('ui.back')" (click)="state.goBack(['/'])">
             <app-icon name="arrow-left" [size]="20" />
           </button>
+          <app-home-button class="ch__home" />
         </div>
         <h1 class="ui-h1">{{ roundTrip() ? t('planner.home.chooserTitle') : t('calendar.title') }}</h1>
         <p class="ui-sub ch__s">{{ roundTrip() ? t('planner.home.chooserSub') : t('calendar.sub') }}</p>
@@ -264,7 +266,7 @@ function writeLegendOpen(open: boolean): void {
     .ui-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
     /* ── Chooser ── */
-    .ch__top { display: flex; margin-bottom: 14px; }
+    .ch__top { display: flex; justify-content: space-between; margin-bottom: 14px; }
     .ch__s { margin-top: 6px; }
     .ch__q { margin-top: 18px; }
     .ch__h { margin: 22px 0 10px; }
@@ -825,7 +827,10 @@ export class CalendarPage {
       ...this.state.globalParams(),
       ...planParams({ dep, ret, out: this.out() ?? null, back: ret ? this.back() ?? null : null }),
     };
-    void this.router.navigate(planPath(d.code), { queryParams });
+    // The picker is a transient step: it gives its history entry to the plan (or, when the plan is the
+    // entry underneath, steps back to it), so Back from the plan never lands on the picker again.
+    if (this.state.isPrevious(planPath(d.code))) void this.state.goUp(planPath(d.code), { queryParams });
+    else void this.router.navigate(planPath(d.code), { queryParams, replaceUrl: true });
   }
 
   cancel(): void {

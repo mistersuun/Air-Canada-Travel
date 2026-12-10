@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DESTINATIONS, HUBS } from '../data/destinations';
 import { setLocale } from '../i18n/locale';
 import {
-  AIRPORTS_URL, airportOfRow, cityForAirport, decideSearch, decodeAirports, fallbackAirports, isAcAirport, nearestHub, originFor,
+  AIRPORTS_URL, airportOfRow, checkDates, cityForAirport, decideSearch, decodeAirports, fallbackAirports, isAcAirport, nearestHub, originFor,
   rowLabel, searchAirports, shortAirportName,
 } from './airport-search';
 import { decodeCities } from './city-index';
@@ -15,9 +15,10 @@ const codes = (q: string, limit = 8) => searchAirports(index, q, limit).map(r =>
 
 describe('decodeAirports', () => {
   it('decodes rows and keeps only metro groups with two known airports', () => {
-    expect(index.airports.length).toBe(16);
+    expect(index.airports.length).toBe(25);
     expect(index.byCode.get('SEZ')).toMatchObject({ city: 'Victoria', iso2: 'SC', lat: -4.67 });
-    expect(index.metro.map(g => g.code)).toEqual(['YMQ', 'LON', 'PAR', 'TYO']);   // NYC: JFK and LGA are not in the file
+    expect(index.byCode.get('LIS')!.alt).toEqual(['Lisbonne', 'Lisboa']);
+    expect(index.metro.map(g => g.code)).toEqual(['YMQ', 'LON', 'PAR', 'TYO']);   // NYC: JFK and LGA are not in the file; HOU is also an airport's code
     expect(index.asOf).toBe('2026-12-01');
     expect(AIRPORTS_URL).toBe('data/airports.json');
   });
@@ -122,9 +123,29 @@ describe('searchAirports', () => {
     const r = searchAirports(index, 'yul')[0];
     expect(rowLabel(r, 'all airports')).toBe('YUL · Montreal–Pierre Elliott Trudeau · Montréal, Canada');
     const g = searchAirports(index, 'ymq')[0];
-    expect(rowLabel(g, 'all airports')).toBe('YMQ · Montreal (all airports) · Canada');
+    expect(rowLabel(g, 'all airports')).toBe('YMQ · Montréal (all airports) · Canada');
     expect(shortAirportName('Seychelles International Airport')).toBe('Seychelles');
     expect(shortAirportName('Airport')).toBe('Airport');
+  });
+});
+
+describe('searchAirports, other names and several words', () => {
+  it('finds a city by its French name', () => {
+    for (const [q, code] of [['Lisbonne', 'LIS'], ['Genève', 'GVA'], ['Bruxelles', 'BRU'], ['Barcelone', 'BCN'], ['Le Caire', 'CAI'], ['Venise', 'VCE'], ['Athènes', 'ATH']]) {
+      expect(codes(q)[0], q).toBe(code);
+      expect(codes(q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())[0], q).toBe(code);
+    }
+  });
+
+  it('matches every word of a multi-word query', () => {
+    expect(codes('montreal pierre')).toEqual(['YUL']);
+    expect(codes('paris orly')).toEqual(['ORY']);
+    expect(codes('lisbon qqqq')).toEqual([]);
+  });
+
+  it('never lists a city group under the code of an airport', () => {
+    expect(codes('houston').sort()).toEqual(['HOU', 'IAH']);
+    expect(searchAirports(index, 'hou')[0]).toMatchObject({ kind: 'airport', code: 'HOU' });
   });
 });
 
@@ -178,11 +199,37 @@ describe('decideSearch', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ' })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YUL' } });
   });
 
+  it('never sends a hub to Reach or the planner', () => {
+    expect(decideSearch({ ...base, from: 'YUL', to: 'YVR' })).toEqual({ kind: 'hubTo', to: 'YVR' });
+    expect(decideSearch({ ...base, from: 'YUL', to: 'YYZ' })).toEqual({ kind: 'hubTo', to: 'YYZ' });
+    expect(decideSearch({ ...base, from: 'YKF', to: 'YUL' })).toEqual({ kind: 'hubTo', to: 'YUL' });
+  });
+
+  it('from an airport Air Canada flies to, a hub is its Ways home list', () => {
+    expect(decideSearch({ ...base, from: 'LIS', to: 'YUL' })).toEqual({ kind: 'waysHome', dest: 'LIS', hub: 'YUL', dep: '2027-03-01' });
+  });
+
   it('refuses the same airport, the origin hub itself, and empty fields', () => {
     expect(decideSearch({ ...base, from: 'LIS', to: 'LIS' })).toEqual({ kind: 'same' });
     expect(decideSearch({ ...base, from: 'YHU', to: 'YUL' })).toMatchObject({ kind: 'sameHub', origin: { hub: 'YUL' } });
     expect(decideSearch({ ...base, from: 'YUL', to: '' })).toEqual({ kind: 'unknown' });
     expect(decideSearch({ ...base, from: 'XXX', to: 'LIS' })).toEqual({ kind: 'unknown' });
+  });
+});
+
+describe('checkDates', () => {
+  it('needs a departure for a return, and the return after it', () => {
+    expect(checkDates(null, '2027-03-08', '2027-03-01', null)).toEqual({ kind: 'retNoDep' });
+    expect(checkDates('2027-03-08', '2027-03-01', '2027-03-01', null)).toEqual({ kind: 'retBeforeDep' });
+    expect(checkDates('2027-03-08', '2027-03-08', '2027-03-01', null)).toEqual({ kind: 'retBeforeDep' });
+    expect(checkDates(null, null, '2027-03-01', null)).toBeNull();
+  });
+
+  it('refuses a past departure and dates after the last published schedule', () => {
+    expect(checkDates('2027-02-28', null, '2027-03-01', null)).toEqual({ kind: 'depPast', date: '2027-03-01' });
+    expect(checkDates('2027-03-01', null, '2027-03-01', '2027-12-03')).toBeNull();
+    expect(checkDates('2027-12-04', null, '2027-03-01', '2027-12-03')).toEqual({ kind: 'beyond', date: '2027-12-03' });
+    expect(checkDates('2027-12-01', '2027-12-10', '2027-03-01', '2027-12-03')).toEqual({ kind: 'beyond', date: '2027-12-03' });
   });
 });
 
@@ -203,5 +250,16 @@ describe('public/data/airports.json', () => {
     expect(searchAirports(real, 'Seychelles').map(r => r.code)).toContain('SEZ');
     expect(searchAirports(real, 'Japon').map(r => r.code).length).toBeGreaterThan(3);
     expect(searchAirports(real, 'montreal').slice(0, 3).map(r => r.code)).toEqual(['YMQ', 'YUL', 'YHU']);
+    expect(searchAirports(real, 'mirabel').map(r => r.code)).not.toContain('YMX');
+    for (const [q, code] of [['Lisbonne', 'LIS'], ['Genève', 'GVA'], ['Bruxelles', 'BRU'], ['Barcelone', 'BCN'], ['Le Caire', 'CAI'], ['Venise', 'VCE'], ['Athènes', 'ATH']]) {
+      expect(searchAirports(real, q).map(r => r.code), q).toContain(code);
+    }
+    expect(searchAirports(real, 'Montreal pierre')[0].code).toBe('YUL');
+  });
+
+  it('has no group sharing an airport code, and no unused country block', () => {
+    const groups = real.metro.map(g => g.code);
+    expect(groups.filter(c => real.byCode.has(c))).toEqual([]);
+    expect(JSON.parse(text).countries).toBeUndefined();
   });
 });

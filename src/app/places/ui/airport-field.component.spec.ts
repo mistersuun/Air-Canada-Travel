@@ -161,6 +161,68 @@ describe('AirportFieldComponent', () => {
     await type('lisbon');
     expect(options().map(o => o.dataset['code'])).toEqual(['LIS']);
     expect(el.querySelector('[data-airport-none]')).toBeNull();
+    expect(el.querySelector('[data-airport-offline]')!.textContent).toContain('Full airport list unavailable offline');
     vi.restoreAllMocks();
+  });
+
+  it('after a failed load it fetches once per focus, not per keystroke, and keeps the fallback rows during the retry', async () => {
+    let calls = 0;
+    let release: () => void = () => undefined;
+    let gate: Promise<void> | null = null;
+    const fetcher = async () => {
+      calls++;
+      if (gate) await gate;
+      throw new Error('offline');
+    };
+    const { type, options, input, settle } = setup('to', null, fetcher);
+    await type('lisbon');
+    await new Promise(r => setTimeout(r));
+    await settle();
+    expect(calls).toBe(1);
+    for (const text of ['lisbo', 'lisb', 'lisbon']) {
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    }
+    expect(calls).toBe(1);
+    // A new focus retries; while it runs the Air Canada rows stay.
+    gate = new Promise<void>(r => { release = r; });
+    input.dispatchEvent(new FocusEvent('focus'));
+    await settle();
+    expect(calls).toBe(2);
+    expect(options().map(o => o.dataset['code'])).toEqual(['LIS']);
+    release();
+    await new Promise(r => setTimeout(r));
+  });
+
+  it('a typed exact code is kept when the field loses focus; so is the only suggestion; an ambiguous text is put back', async () => {
+    const a = setup('to');
+    await a.type('lhr');
+    a.input.dispatchEvent(new FocusEvent('blur'));
+    await a.settle();
+    expect(a.picked).toEqual([{ code: 'LHR', label: 'LHR · London' }]);
+    TestBed.resetTestingModule();
+    const b = setup('to');
+    await b.type('lisbonne');
+    b.input.dispatchEvent(new FocusEvent('blur'));
+    await b.settle();
+    expect(b.picked).toEqual([{ code: 'LIS', label: 'LIS · Lisbon' }]);
+    TestBed.resetTestingModule();
+    const c = setup('to', { code: 'YUL', label: 'YUL · Montréal' });
+    await c.type('seychelles');
+    c.input.dispatchEvent(new FocusEvent('blur'));
+    await c.settle();
+    expect(c.picked).toEqual([]);
+    expect(c.input.value).toBe('YUL · Montréal');
+  });
+
+  it('points aria-controls at the list only while it exists, and keeps the badge apart from the text', async () => {
+    const { input, type, el, options } = setup();
+    expect(input.hasAttribute('aria-controls')).toBe(false);
+    await type('lisbon');
+    expect(input.getAttribute('aria-controls')).toBe(el.querySelector('[role=listbox]')!.id);
+    expect(options()[0].textContent).toMatch(/Portugal\. Air Canada$/);
+    await type('qqqqq');
+    expect(input.hasAttribute('aria-controls')).toBe(false);
   });
 });

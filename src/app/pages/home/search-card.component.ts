@@ -1,20 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { getCoverage } from '../../data/schedule-index';
 import { IconComponent } from '../../components/shared/icons.component';
+import { locale } from '../../i18n/locale';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
-import { cityForAirport, decideSearch, originFor, type SearchDecision } from '../../places/airport-search';
+import { cityForAirport, checkDates, decideSearch, originFor, type DateProblem, type SearchDecision } from '../../places/airport-search';
 import { CityIndexService } from '../../places/city-index.service';
+import { countryNameIn } from '../../places/country-names';
 import { AirportChoice, AirportFieldComponent } from '../../places/ui/airport-field.component';
 import { planParams } from '../../planner/round-trip';
 import { AppStateService } from '../../state/app-state.service';
 import { hubDisplayName } from '../../ui/format';
 import { calendarPath, destPath, planPath, reachPath } from '../../ui/links';
 import { SegComponent, SegOption } from '../../ui/seg.component';
-import { findDestination, isHub } from '../../utils/airports';
+import { airportTz, findDestination } from '../../utils/airports';
+import { formatKey, todayKey } from '../../utils/time';
 import { DEFAULT_HOME_HHMM, formatHome } from '../reach/reach-model';
-
-type TripType = 'round' | 'one';
+import { SearchDraftService } from './search-draft.service';
 
 /**
  * The From / To / Dates search at the top of Home. Both fields take any
@@ -29,40 +32,61 @@ type TripType = 'round' | 'one';
   imports: [RouterLink, IconComponent, SegComponent, AirportFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <form class="sc ui-card" role="search" [attr.aria-label]="t('home.find.region')" (submit)="search($event)" novalidate data-search-card>
-      <div class="sc__ft">
-        <app-airport-field role="from" [label]="t('home.find.from')" [value]="from()" (picked)="setFrom($event)" />
-        <button type="button" class="sc__swap" (click)="swap()" [attr.aria-label]="t('home.find.swap')" data-swap>
-          <app-icon name="swap" [size]="18" [strokeWidth]="2" />
+    <form class="sc ui-card" [class.sc--open]="open()" role="search" [attr.aria-label]="t('home.find.region')" (submit)="search($event)" novalidate data-search-card>
+      @if (!open()) {
+        <button type="button" class="sc__sum" data-search-open aria-expanded="false" [attr.aria-label]="t('home.find.summaryAria', { summary: summary() })" (click)="expand()">
+          <app-icon name="search" [size]="18" [strokeWidth]="2" />
+          <span class="sc__st" data-search-summary>{{ summary() }}</span>
+          <app-icon name="chevron-down" [size]="18" [strokeWidth]="2" />
         </button>
-        <app-airport-field role="to" [label]="t('home.find.to')" [value]="to()" (picked)="setTo($event)" />
-      </div>
-      @if (nearest(); as n) {
-        <p class="sc__note ui-sub" data-nearest-hub>{{ t('home.find.nearestHub', { city: n.city, hub: n.hub }) }}</p>
-      }
-      <app-seg class="sc__trip" glass stretch [ariaLabel]="t('home.find.trip')" [options]="tripOptions()" [value]="trip()"
-               (valueChange)="trip.set($event === 'one' ? 'one' : 'round')" />
-      <div class="sc__dates">
-        <label class="sc__d"><span>{{ t('home.find.depart') }}</span>
-          <input type="date" data-dep [min]="state.todayKey()" [value]="dep()" (input)="setDep($event)"></label>
-        @if (trip() === 'round') {
-          <label class="sc__d"><span>{{ t('home.find.return') }}</span>
-            <input type="date" data-ret [min]="dep() || state.todayKey()" [value]="ret()" (input)="ret.set($any($event.target).value)"></label>
+      } @else {
+        <div class="sc__ft">
+          <app-airport-field class="sc__from" role="from" [label]="t('home.find.from')" [value]="from()" (picked)="setFrom($event)" />
+          <button type="button" class="sc__swap" (click)="swap()" [attr.aria-label]="t('home.find.swap')" data-swap>
+            <app-icon name="swap" [size]="18" [strokeWidth]="2" />
+          </button>
+          <app-airport-field class="sc__to" role="to" [label]="t('home.find.to')" [value]="to()" (picked)="setTo($event)" />
+        </div>
+        @if (nearest(); as n) {
+          <p class="sc__note ui-sub" data-nearest-hub>{{ t('home.find.nearestHub', { code: n.code, city: n.city, country: n.country, hub: n.hub }) }}</p>
         }
-      </div>
-      @if (calendarTo(); as code) {
-        <a class="ui-link sc__cal" [routerLink]="calendarPath(code)" [queryParams]="calendarParams()" data-pick-calendar>{{ t('home.find.calendar') }}</a>
+        <app-seg class="sc__trip" glass stretch [ariaLabel]="t('home.find.trip')" [options]="tripOptions()" [value]="trip()"
+                 (valueChange)="trip.set($event === 'one' ? 'one' : 'round')" />
+        <div class="sc__dates">
+          <label class="sc__d"><span>{{ t('home.find.depart') }}</span>
+            <input type="date" data-dep [min]="state.todayKey()" [value]="dep()" (input)="setDep($event)"></label>
+          @if (trip() === 'round') {
+            <label class="sc__d"><span>{{ t('home.find.return') }}</span>
+              <input type="date" data-ret [min]="dep() || state.todayKey()" [value]="ret()" (input)="ret.set($any($event.target).value)"></label>
+          }
+        </div>
+        @if (calendarTo(); as code) {
+          <a class="ui-link sc__cal" [routerLink]="calendarPath(code)" [queryParams]="calendarParams()" data-pick-calendar>{{ t('home.find.calendar') }}</a>
+        }
+        <div class="sc__err" aria-live="assertive">@if (error(); as e) { <p class="ui-sub" data-search-error>{{ e }}</p> }</div>
+        <div class="sc__go">
+          <button type="submit" class="ui-btn ui-btn--dark ui-btn--block" data-search-go [disabled]="busy()">{{ t('home.find.search') }}</button>
+          <button type="button" class="ui-btn ui-btn--ghost sc__x" data-search-close (click)="collapse()">{{ t('home.find.close') }}</button>
+        </div>
       }
-      <div class="sc__err" aria-live="assertive">@if (error(); as e) { <p class="ui-sub" data-search-error>{{ e }}</p> }</div>
-      <button type="submit" class="ui-btn ui-btn--dark ui-btn--block" data-search-go [disabled]="busy()">{{ t('home.find.search') }}</button>
     </form>
   `,
   styles: [`
     :host { display: block; }
     .sc { display: grid; gap: 10px; padding: 14px; }
-    .sc__ft { display: grid; gap: 10px; position: relative; }
+    .sc:not(.sc--open) { padding: 4px; }
+    .sc__sum {
+      display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; background: transparent;
+      color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; border-radius: var(--radius-field);
+    }
+    .sc__st { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sc__ft {
+      display: grid; grid-template-columns: minmax(0, 1fr) 44px; column-gap: 8px; row-gap: 10px; align-items: center;
+    }
+    .sc__from { grid-column: 1; grid-row: 1; }
+    .sc__to { grid-column: 1; grid-row: 2; }
     .sc__swap {
-      position: absolute; right: 10px; top: calc(50% - 20px); z-index: 2; width: 44px; height: 44px;
+      grid-column: 2; grid-row: 1 / span 2; align-self: center; z-index: 2; width: 44px; height: 44px;
       border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--surface); color: var(--ink);
       display: grid; place-items: center; cursor: pointer; transform: rotate(90deg);
     }
@@ -76,9 +100,12 @@ type TripType = 'round' | 'one';
     .sc__cal { justify-self: start; min-height: 32px; display: inline-flex; align-items: center; }
     .sc__err { min-height: 0; }
     .sc__err p { margin: 0; color: var(--red-ink); }
+    .sc__go { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+    .sc__x { min-height: 44px; }
     @media (min-width: 720px) {
       .sc__ft { grid-template-columns: 1fr auto 1fr; align-items: end; }
-      .sc__swap { position: static; transform: none; margin-bottom: 2px; }
+      .sc__from, .sc__to, .sc__swap { grid-column: auto; grid-row: auto; }
+      .sc__swap { transform: none; margin-bottom: 2px; }
       .sc__dates { max-width: 420px; }
     }
   `],
@@ -88,19 +115,23 @@ export class SearchCardComponent {
   private readonly router = inject(Router);
   private readonly airports = inject(AirportIndexService);
   private readonly cities = inject(CityIndexService);
+  private readonly draft = inject(SearchDraftService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly t = t;
   protected readonly calendarPath = calendarPath;
 
-  /** From starts as the current hub; any airport can replace it. */
-  readonly from = linkedSignal<AirportChoice | null>(() => {
+  /** From starts as the current hub; any airport can replace it until the hub changes. */
+  readonly from = computed<AirportChoice | null>(() => {
     const hub = this.state.hub();
-    return { code: hub, label: `${hub} · ${hubDisplayName(hub)}` };
+    const d = this.draft.from();
+    return d && d.hub === hub ? d.choice : { code: hub, label: `${hub} · ${hubDisplayName(hub)}` };
   });
-  readonly to = signal<AirportChoice | null>(null);
-  readonly trip = signal<TripType>('round');
-  readonly dep = signal('');
-  readonly ret = signal('');
+  readonly to = this.draft.to;
+  readonly trip = this.draft.trip;
+  readonly dep = this.draft.dep;
+  readonly ret = this.draft.ret;
+  protected readonly open = this.draft.open;
   protected readonly error = signal('');
   protected readonly busy = signal(false);
 
@@ -109,7 +140,24 @@ export class SearchCardComponent {
     { value: 'one', label: t('home.find.oneWay') },
   ]);
 
+  constructor() {
+    // Dates kept from an earlier visit that have since passed are dropped.
+    const today = this.state.todayKey();
+    if (this.dep() && this.dep() < today) {
+      this.dep.set('');
+      this.ret.set('');
+    } else if (this.ret() && this.ret() < today) this.ret.set('');
+  }
+
   private readonly pos = (code: string) => this.airports.position(code);
+
+  /** 'YUL · Where to? · Dates', or 'YVR · LIS · Nov 10 – Nov 17' once filled in. */
+  protected readonly summary = computed(() => {
+    const day = (k: string) => formatKey(k, { month: 'short', day: 'numeric' });
+    const dates = !this.dep() ? t('home.find.summaryDates')
+      : this.trip() === 'round' && this.ret() ? `${day(this.dep())} – ${day(this.ret())}` : day(this.dep());
+    return [this.from()?.code ?? '', this.to()?.code ?? t('home.find.summaryTo'), dates].join(' · ');
+  });
 
   /** The hub a non-hub From is searched from. */
   protected readonly nearest = computed(() => {
@@ -117,7 +165,8 @@ export class SearchCardComponent {
     if (!code) return null;
     const o = originFor(code, this.pos);
     if (!o?.fromCode) return null;
-    return { city: this.airports.airport(code)?.city ?? code, hub: hubDisplayName(o.hub) };
+    const a = this.airports.airport(code);
+    return { code, city: a?.city ?? code, country: a ? countryNameIn(a.iso2, locale()) : '', hub: hubDisplayName(o.hub) };
   });
 
   /** The destination the calendar picker can open for, when To is one Air Canada flies to. */
@@ -131,8 +180,22 @@ export class SearchCardComponent {
     return { from: o?.hub ?? this.state.hub(), ...(this.dep() ? { dep: this.dep() } : {}), ...(this.trip() === 'round' && this.ret() ? { ret: this.ret() } : {}) };
   });
 
+  protected expand(): void {
+    this.open.set(true);
+    // The To field takes the focus (it is the one still to fill in); the fields render on the next change detection.
+    setTimeout(() => {
+      const target = this.to() ? 'from' : 'to';
+      this.host.nativeElement.querySelector<HTMLInputElement>(`input[data-field="${target}"]`)?.focus();
+    });
+  }
+
+  protected collapse(): void {
+    this.error.set('');
+    this.open.set(false);
+  }
+
   protected setFrom(c: AirportChoice): void {
-    this.from.set(c);
+    this.draft.from.set(c.code === this.state.hub() ? null : { choice: c, hub: this.state.hub() });
     this.error.set('');
   }
 
@@ -149,8 +212,9 @@ export class SearchCardComponent {
 
   protected swap(): void {
     const f = this.from();
-    this.from.set(this.to());
+    const t2 = this.to();
     this.to.set(f);
+    this.setFrom(t2 ?? { code: this.state.hub(), label: '' });
     this.error.set('');
   }
 
@@ -160,6 +224,30 @@ export class SearchCardComponent {
       from: this.from()?.code ?? '', to: this.to()?.code ?? '',
       dep: this.dep() || null, ret: this.trip() === 'round' ? this.ret() || null : null, pos: this.pos,
     });
+  }
+
+  /** The message for a date problem, checked against the hub the search starts from. */
+  private dateError(hub: string): string {
+    const dep = this.dep() || null;
+    const ret = this.trip() === 'round' ? this.ret() || null : null;
+    const today = todayKey(airportTz(hub), this.state.nowMs());
+    const p: DateProblem | null = checkDates(dep, ret, today, getCoverage(hub).to);
+    if (!p) return '';
+    const date = 'date' in p ? formatKey(p.date, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    switch (p.kind) {
+      case 'retNoDep': return t('home.find.retNoDep');
+      case 'retBeforeDep': return t('home.find.retBeforeDep');
+      case 'depPast': return t('home.find.depPast', { date });
+      case 'beyond': return t('home.find.beyond', { date });
+    }
+  }
+
+  /** Makes `hub` the hub of the visit (as a ?from= link would), so the pages and the URL agree with the search. */
+  private useHub(hub: string): void {
+    const picked = this.draft.from();
+    this.state.useHub(hub);
+    // A From that is not a hub stays what the traveller picked, now for the new hub.
+    if (picked) this.draft.from.set({ choice: picked.choice, hub });
   }
 
   protected search(e?: Event): void {
@@ -176,8 +264,32 @@ export class SearchCardComponent {
       case 'sameHub':
         this.error.set(t('home.find.sameHub', { city: this.airports.airport(this.from()?.code ?? '')?.city ?? d.origin.hub, hub: hubDisplayName(d.origin.hub) }));
         return;
+      case 'hubTo':
+        this.error.set(t('home.find.hubTo', { hub: hubDisplayName(d.to) }));
+        return;
+      case 'waysHome': {
+        const msg = this.dateError(d.hub);
+        if (msg) {
+          this.error.set(msg);
+          return;
+        }
+        this.useHub(d.hub);
+        if (d.dep) this.state.selectDay(d.dep);
+        this.open.set(false);
+        void this.router.navigate(destPath(d.dest), { queryParams: { from: d.hub, tab: 'returns' } }).then(ok => {
+          if (ok) this.state.flash(t('home.find.waysHomeNote', { from: d.dest, hub: d.hub }));
+        });
+        return;
+      }
       case 'plan': {
+        const msg = this.dateError(d.origin.hub);
+        if (msg) {
+          this.error.set(msg);
+          return;
+        }
         const from = d.origin.hub;
+        this.useHub(from);
+        this.open.set(false);
         if (!d.dep) {
           void this.router.navigate(destPath(d.to), { queryParams: { from } });
           return;
@@ -185,33 +297,39 @@ export class SearchCardComponent {
         void this.router.navigate(planPath(d.to), { queryParams: { from, ...planParams({ dep: d.dep, ret: d.ret, out: null, back: null }) } });
         return;
       }
-      case 'reach':
+      case 'reach': {
+        const msg = this.dateError(d.origin.hub);
+        if (msg) {
+          this.error.set(msg);
+          return;
+        }
         void this.goReach(d.to, d.origin.hub, d.dep, d.ret);
+      }
     }
   }
 
-  /** Reach takes a place id: a GeoNames city near the airport ('gn-…'), or the hub itself ('ac-…'). */
+  /** Reach takes a place id: a GeoNames city near the airport ('gn-…'). */
   private async goReach(to: string, hub: string, dep: string | null, ret: string | null): Promise<void> {
     this.busy.set(true);
     try {
-      let id: string | null = isHub(to) ? `ac-${to}` : null;
+      let id: string | null = null;
+      const a = this.airports.airport(to);
+      if (a && (await this.cities.ensureLoaded())) {
+        const idx = this.cities.index();
+        const rec = idx ? cityForAirport(idx, a) : null;
+        if (rec) id = `gn-${rec.geonameId}`;
+      }
       if (!id) {
-        const a = this.airports.airport(to);
-        if (a && (await this.cities.ensureLoaded())) {
-          const idx = this.cities.index();
-          const rec = idx ? cityForAirport(idx, a) : null;
-          if (rec) id = `gn-${rec.geonameId}`;
-        }
-        if (!id) {
-          this.error.set(t('home.find.noCity', { airport: to }));
-          return;
-        }
+        this.error.set(t('home.find.noCity', { airport: to }));
+        return;
       }
       const queryParams: Record<string, string> = { hub };
       if (dep) {
         queryParams['dep'] = dep;
         if (ret) queryParams['home'] = formatHome({ dateKey: ret, hhmm: DEFAULT_HOME_HHMM });
       }
+      this.useHub(hub);
+      this.open.set(false);
       await this.router.navigate(reachPath(id), { queryParams });
     } finally {
       this.busy.set(false);

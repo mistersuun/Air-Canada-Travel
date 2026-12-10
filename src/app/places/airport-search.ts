@@ -26,6 +26,8 @@ export interface Airport {
   iso2: string;
   lat: number;
   lng: number;
+  /** Other names of the city (French, Spanish, ...), as built from GeoNames; [] when none. */
+  alt?: string[];
 }
 
 /** A multi-airport city (IATA metropolitan code: YMQ, LON, NYC). */
@@ -43,7 +45,7 @@ export interface AirportIndex {
   metro: MetroGroup[];
   asOf: string | null;
   /** Normalised city and airport name per airport, same order as airports. */
-  keys: { city: string; name: string }[];
+  keys: { city: string; name: string; alt: string[] }[];
 }
 
 const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -54,7 +56,7 @@ function indexOf(airports: Airport[], metro: MetroGroup[], asOf: string | null):
     byCode: new Map(airports.map(a => [a.code, a])),
     metro,
     asOf,
-    keys: airports.map(a => ({ city: normalizeText(a.city), name: normalizeText(a.name) })),
+    keys: airports.map(a => ({ city: normalizeText(a.city), name: normalizeText(a.name), alt: (a.alt ?? []).map(normalizeText) })),
   };
 }
 
@@ -66,10 +68,11 @@ export function decodeAirports(raw: unknown): AirportIndex | null {
     const airports: Airport[] = [];
     for (const r of f.rows as unknown[]) {
       if (!Array.isArray(r)) continue;
-      const [code, name, city, iso2, lat, lng] = r as unknown[];
+      const [code, name, city, iso2, lat, lng, alt] = r as unknown[];
       if (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code) || typeof name !== 'string' || typeof city !== 'string') continue;
       if (typeof iso2 !== 'string' || !isNum(lat) || !isNum(lng)) continue;
-      airports.push({ code, name, city, iso2, lat, lng });
+      const names = typeof alt === 'string' && alt ? alt.split('|').filter(Boolean) : [];
+      airports.push({ code, name, city, iso2, lat, lng, ...(names.length ? { alt: names } : {}) });
     }
     if (!airports.length) return null;
     const have = new Set(airports.map(a => a.code));
@@ -77,7 +80,7 @@ export function decodeAirports(raw: unknown): AirportIndex | null {
     for (const g of Array.isArray(f.metro) ? (f.metro as unknown[]) : []) {
       if (!Array.isArray(g)) continue;
       const [code, nameEn, nameFr, iso2, members] = g as unknown[];
-      if (typeof code !== 'string' || typeof nameEn !== 'string' || typeof nameFr !== 'string' || typeof iso2 !== 'string' || !Array.isArray(members)) continue;
+      if (typeof code !== 'string' || have.has(code) || typeof nameEn !== 'string' || typeof nameFr !== 'string' || typeof iso2 !== 'string' || !Array.isArray(members)) continue;
       const present = members.filter((m): m is string => typeof m === 'string' && have.has(m));
       if (present.length >= 2) metro.push({ code, nameEn, nameFr, iso2, members: present });
     }
@@ -130,9 +133,19 @@ function cityOf(a: Airport): string {
   return isHub(a.code) ? hubDisplayName(a.code) : a.city;
 }
 
+const countryNames = new Map<string, string>();
+
+/** Country name in the UI language; Intl.DisplayNames is built once per language and code. */
+function countryOf(iso2: string, lang: 'en' | 'fr'): string {
+  const key = `${lang}:${iso2}`;
+  let v = countryNames.get(key);
+  if (v === undefined) countryNames.set(key, (v = countryNameIn(iso2, lang)));
+  return v;
+}
+
 function airportRow(a: Airport, indent: boolean): SearchRow {
   return {
-    kind: 'airport', code: a.code, title: shortAirportName(a.name), city: cityOf(a), country: countryNameIn(a.iso2, locale()),
+    kind: 'airport', code: a.code, title: shortAirportName(a.name), city: cityOf(a), country: countryOf(a.iso2, locale()),
     iso2: a.iso2, indent, ac: isAcAirport(a.code), airports: [a.code],
   };
 }
@@ -158,12 +171,19 @@ interface Rank {
   tier: number;
 }
 
-function rankAirport(a: Airport, k: { city: string; name: string }, q: string): Rank | null {
+function rankAirport(a: Airport, k: { city: string; name: string; alt: string[] }, q: string): Rank | null {
   if (q.length === 3 && a.code.toLowerCase() === q) return { cls: 0, tier: 0 };
   const c = tier(k.city, q);
   const n = tier(k.name, q);
-  const best = c < 0 ? n + 0.5 : n < 0 ? c : Math.min(c, n + 0.5);
-  if (c >= 0 || n >= 0) return { cls: 1, tier: best };
+  let al = -1;
+  for (const x of k.alt) {
+    const t = tier(x, q);
+    if (t >= 0 && (al < 0 || t < al)) al = t;
+  }
+  let best = c < 0 ? 99 : c;
+  if (n >= 0) best = Math.min(best, n + 0.5);
+  if (al >= 0) best = Math.min(best, al + 0.25);
+  if (best < 99) return { cls: 1, tier: best };
   if (q.length >= COUNTRY_MIN) {
     const ct = countryTier(a.iso2, q);
     if (ct >= 0) return { cls: 2, tier: ct };
@@ -172,6 +192,15 @@ function rankAirport(a: Airport, k: { city: string; name: string }, q: string): 
     if (d && matchesQuery(d, q)) return { cls: 1, tier: 3.5 };
   }
   return null;
+}
+
+/** Several words ('montreal pierre'): every word must match the city, an other name of it, the airport name or the country. */
+function rankWords(a: Airport, k: { city: string; name: string; alt: string[] }, words: string[]): Rank | null {
+  for (const w of words) {
+    const hit = [k.city, k.name, ...k.alt].some(x => tier(x, w) >= 0) || (w.length >= COUNTRY_MIN && countryTier(a.iso2, w) >= 0);
+    if (!hit) return null;
+  }
+  return { cls: 1, tier: 4 };
 }
 
 function rankGroup(g: MetroGroup, q: string): Rank | null {
@@ -198,6 +227,7 @@ export function searchAirports(index: AirportIndex | null, query: string, limit 
   const q = normalizeText(query ?? '').replace(/\s+/g, ' ');
   if (!index || q.length < 2 || limit <= 0) return [];
   const lang = locale();
+  const words = q.split(' ').filter(w => w.length >= 2);
   const grouped = new Set<string>();
   const units: Unit[] = [];
 
@@ -209,7 +239,7 @@ export function searchAirports(index: AirportIndex | null, query: string, limit 
     members.forEach(m => grouped.add(m.code));
     const name = lang === 'fr' ? g.nameFr : g.nameEn;
     const head: SearchRow = {
-      kind: 'city', code: g.code, title: name, city: name, country: countryNameIn(g.iso2, lang), iso2: g.iso2,
+      kind: 'city', code: g.code, title: name, city: name, country: countryOf(g.iso2, lang), iso2: g.iso2,
       indent: false, ac: members.some(m => isAcAirport(m.code)), airports: members.map(m => m.code),
     };
     units.push({ rank, ac: head.ac, sort: normalizeText(name), rows: [head, ...members.map(m => airportRow(m, true))] });
@@ -218,7 +248,7 @@ export function searchAirports(index: AirportIndex | null, query: string, limit 
   for (let i = 0; i < index.airports.length; i++) {
     const a = index.airports[i];
     if (grouped.has(a.code)) continue;
-    const rank = rankAirport(a, index.keys[i], q);
+    const rank = rankAirport(a, index.keys[i], q) ?? (words.length > 1 ? rankWords(a, index.keys[i], words) : null);
     if (rank) units.push({ rank, ac: isAcAirport(a.code), sort: `${index.keys[i].city} ${a.code}`, rows: [airportRow(a, false)] });
   }
 
@@ -292,6 +322,10 @@ export type SearchDecision =
   | { kind: 'same' }
   | { kind: 'sameHub'; origin: Origin }
   | { kind: 'unknown' }
+  /** To is one of the Canadian hubs: no page lists flights between hubs yet. */
+  | { kind: 'hubTo'; to: string }
+  /** From is an airport Air Canada flies to and To is a hub: the destination page's Ways home list (dest → hub). */
+  | { kind: 'waysHome'; dest: string; hub: string; dep: string | null }
   /** /plan/:to (dates) or /to/:to (none). */
   | { kind: 'plan'; to: string; origin: Origin; dep: string | null; ret: string | null }
   /** Not an AC destination: the Reach page of the place the airport serves. */
@@ -308,17 +342,42 @@ export function originFor(from: string, pos: SearchInput['pos']): Origin | null 
  * What Search does. A destination Air Canada flies to goes to the round trip
  * planner (or the destination page without dates); any other airport goes to
  * Reach. The planner only knows schedules out of a hub, so an origin that is
- * not a hub is replaced by the nearest one.
+ * not a hub is replaced by the nearest one. A hub as To is never sent to Reach
+ * or the planner (neither can show it): from a destination Air Canada flies to
+ * it opens that destination's Ways home list, else it is refused.
  * TODO(wave 2): multi-leg routing: carry the traveller from a non-hub origin to
  * the hub (feeder legs) instead of starting the search at the hub.
  */
 export function decideSearch(i: SearchInput): SearchDecision {
   if (!i.from || !i.to) return { kind: 'unknown' };
   if (i.from === i.to) return { kind: 'same' };
+  const dep = i.dep || null;
+  if (isHub(i.to) && !isHub(i.from) && findDestination(i.from)) return { kind: 'waysHome', dest: i.from, hub: i.to, dep };
   const origin = originFor(i.from, i.pos);
   if (!origin) return { kind: 'unknown' };
   if (origin.hub === i.to) return { kind: 'sameHub', origin };
-  const dep = i.dep || null;
+  if (isHub(i.to)) return { kind: 'hubTo', to: i.to };
   const ret = dep && i.ret && i.ret > dep ? i.ret : null;
   return { kind: findDestination(i.to) ? 'plan' : 'reach', to: i.to, origin, dep, ret };
+}
+
+/** Why the dates cannot be searched; null when they can. */
+export type DateProblem =
+  | { kind: 'retNoDep' }
+  | { kind: 'retBeforeDep' }
+  | { kind: 'depPast'; date: string }
+  | { kind: 'beyond'; date: string };
+
+/**
+ * Checks the Depart and Return keys against today (at the origin hub) and the
+ * last published schedule date of that hub (null: unknown, not checked).
+ * Return needs a Depart and must be after it.
+ */
+export function checkDates(dep: string | null, ret: string | null, today: string, coverageTo: string | null): DateProblem | null {
+  if (ret && !dep) return { kind: 'retNoDep' };
+  if (dep && dep < today) return { kind: 'depPast', date: today };
+  if (dep && ret && ret <= dep) return { kind: 'retBeforeDep' };
+  const last = ret ?? dep;
+  if (last && coverageTo && last > coverageTo) return { kind: 'beyond', date: coverageTo };
+  return null;
 }

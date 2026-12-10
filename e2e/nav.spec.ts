@@ -101,4 +101,39 @@ test.describe('Back never loops', () => {
     await back(page).click();
     await expect.poll(() => path(page)).toBe(`/to/${CODE}`);
   });
+
+  test('Back and Forward after a reload keep the in-app Back honest (no growing history, no dead Back)', async ({ page }) => {
+    await seedOnboarded(page);
+    await page.goto('/');
+    const dest = page.locator('a[href^="/to/"]').first();
+    await expect(dest).toBeVisible();
+    await dest.click();
+    await expect.poll(() => path(page)).toMatch(/^\/to\//);
+    const toPath = path(page);
+    const flightLink = page.locator('a[href^="/flight/"]:visible').first();
+    await expect(flightLink).toBeVisible();
+    await flightLink.click();
+    await expect.poll(() => path(page)).toMatch(/^\/flight\//);
+    const flight = path(page);
+
+    await page.reload();
+    await expect(page.locator('h1')).toBeVisible();
+    await page.goBack();
+    await expect.poll(() => path(page)).toBe(toPath);
+    await page.goForward();
+    await expect.poll(() => path(page)).toBe(flight);
+    const len = await page.evaluate(() => history.length);
+
+    // In-app Back climbs the entries it knows and never writes new ones on top.
+    await back(page).click();
+    await expect.poll(() => path(page)).toBe(toPath);
+    await back(page).click();
+    await expect.poll(() => path(page)).toBe('/');
+    expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(len);
+    // The entries are still there, in order: Forward walks them back up.
+    await page.goForward();
+    await expect.poll(() => path(page)).toBe(toPath);
+    await page.goForward();
+    await expect.poll(() => path(page)).toBe(flight);
+  });
 });

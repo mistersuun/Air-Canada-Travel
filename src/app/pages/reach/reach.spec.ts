@@ -168,6 +168,19 @@ async function settle(h: RouterTestingHarness) {
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ');
 
 describe('ReachPage', () => {
+  it('opens a destination page for a city Air Canada flies to, but never links a hub (/to/<hub> goes back to Explore)', async () => {
+    configure();
+    const h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-2510911?dep=2026-10-08&home=2026-10-13T22:00');
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('[data-served] a[href^="/to/SVQ"]')).not.toBeNull();
+    await h.navigateByUrl('/reach/ac-YVR?dep=2026-10-08&home=2026-10-13T22:00');
+    await settle(h);
+    const served = h.routeNativeElement!.querySelector('[data-served]');
+    expect(served).not.toBeNull();
+    expect(served!.querySelector('a')).toBeNull();
+  });
+
   it('lists the gateways for Seville with Estimated tags, the greyed OPO row and the checkbox', async () => {
     configure();
     const h = await RouterTestingHarness.create();

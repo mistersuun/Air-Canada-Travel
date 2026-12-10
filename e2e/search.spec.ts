@@ -15,6 +15,12 @@ function addDaysKey(key: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** The card is one summary row until tapped. */
+async function openCard(page: Page): Promise<void> {
+  await page.locator('[data-search-open]').click();
+  await expect(page.locator('input[data-field="to"]')).toBeVisible();
+}
+
 async function typeIn(page: Page, role: 'from' | 'to', text: string): Promise<void> {
   const input = page.locator(`input[data-field="${role}"]`);
   await input.click();
@@ -31,6 +37,7 @@ test.describe('search card at 375px', () => {
     await seedOnboarded(page);
     await page.goto('/');
     await expect(page.locator('[data-search-card]')).toBeVisible();
+    await openCard(page);
 
     await typeIn(page, 'to', 'sez');
     const list = page.locator('[data-airport-list]');
@@ -51,6 +58,7 @@ test.describe('search card at 375px', () => {
     const problems = await watchErrors(page);
     await seedOnboarded(page);
     await page.goto('/');
+    await openCard(page);
 
     await typeIn(page, 'from', 'yul');
     await page.locator('input[data-field="from"]').press('Enter');
@@ -76,9 +84,78 @@ test.describe('search card at 375px', () => {
   test('an airport Air Canada does not fly to opens Reach', async ({ page }) => {
     await seedOnboarded(page);
     await page.goto('/');
+    await openCard(page);
     await typeIn(page, 'to', 'sez');
     await page.locator('input[data-field="to"]').press('Enter');
     await page.locator('[data-search-go]').click();
     await expect(page).toHaveURL(/\/reach\/gn-\d+/);
+  });
+
+  test('searching from another hub keeps that hub: YVR to LIS stays From YVR', async ({ page }) => {
+    const problems = await watchErrors(page);
+    await seedOnboarded(page);
+    await page.goto('/');
+    await openCard(page);
+    await typeIn(page, 'from', 'yvr');
+    await page.locator('input[data-field="from"]').press('Enter');
+    await typeIn(page, 'to', 'lis');
+    await page.locator('input[data-field="to"]').press('Enter');
+    await page.locator('[data-search-go]').click();
+    await expect(page).toHaveURL(/\/to\/LIS\?/);
+    await page.waitForTimeout(600); // the shell's URL sync runs after the navigation: it must agree, not rewrite From
+    expect(new URL(page.url()).searchParams.get('from')).toBe('YVR');
+    await expect(page.locator('main').first()).toContainText('Vancouver');
+    expect(problems).toEqual([]);
+  });
+
+  test('a hub as To is explained on the card, never sent to a dead end', async ({ page }) => {
+    await seedOnboarded(page);
+    await page.goto('/');
+    await openCard(page);
+    await typeIn(page, 'to', 'yvr');
+    await page.locator('input[data-field="to"]').press('Enter');
+    await page.locator('[data-search-go]').click();
+    await expect(page.locator('[data-search-error]')).toContainText('Searching flights to Vancouver is not available yet');
+    expect(new URL(page.url()).pathname).toBe('/');
+  });
+
+  test('finds cities by their French names, and keeps a typed code when leaving the field', async ({ page }) => {
+    await seedOnboarded(page);
+    await page.goto('/');
+    await openCard(page);
+    for (const [q, code] of [['Lisbonne', 'LIS'], ['Genève', 'GVA'], ['Bruxelles', 'BRU'], ['Barcelone', 'BCN'], ['Le Caire', 'CAI'], ['Venise', 'VCE'], ['Athènes', 'ATH']]) {
+      await typeIn(page, 'to', q);
+      await expect(page.locator(`[data-airport-list] [role=option][data-code="${code}"]`), q).toBeVisible();
+    }
+    // A typed exact code is kept on blur.
+    await typeIn(page, 'to', 'lhr');
+    await page.locator('input[data-field="from"]').focus();
+    await expect(page.locator('input[data-field="to"]')).toHaveValue(/^LHR · /);
+  });
+
+  test('is one row at 375px until tapped, keeps the week strip above the fold, and remembers its fields on Back', async ({ page }) => {
+    await seedOnboarded(page);
+    await page.goto('/');
+    const card = page.locator('[data-search-card]');
+    await expect(card).toBeVisible();
+    expect((await card.boundingBox())!.height).toBeLessThan(70);
+    await expect(page.locator('[data-search-summary]')).toHaveText(/^[A-Z]{3} · Where to\? · Dates$/);
+    const week = page.locator('app-week-strip');
+    await expect(week).toBeVisible();
+    const box = (await week.boundingBox())!;
+    expect(box.y + box.height).toBeLessThan(PHONE.height);   // the week strip sits above the fold, not below two search boxes
+
+    await openCard(page);
+    await typeIn(page, 'to', 'lis');
+    await page.locator('input[data-field="to"]').press('Enter');
+    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    await page.locator('[data-dep]').fill(dep);
+    await page.locator('[data-search-go]').click();
+    await expect(page).toHaveURL(/\/plan\/LIS\?/);
+    await page.goBack();
+    await expect(page.locator('[data-search-summary]')).toContainText('LIS');
+    await openCard(page);
+    await expect(page.locator('[data-dep]')).toHaveValue(dep);
+    await expect(page.locator('input[data-field="to"]')).toHaveValue(/^LIS · /);
   });
 });

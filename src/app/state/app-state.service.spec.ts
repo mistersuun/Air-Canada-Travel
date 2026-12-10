@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ApplicationRef, Component } from '@angular/core';
+import { ApplicationRef, Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
-import { Router, provideRouter } from '@angular/router';
+import { RedirectCommand, Router, provideRouter } from '@angular/router';
 import { resetScheduleSource, setScheduleSource, getCoverage } from '../data/schedule-index';
 import { FIXTURE_META, FIXTURE_ROUTES } from '../data/testing/schedule-fixtures';
 import { computeRoutes, hubStats } from '../utils/routes';
@@ -35,6 +35,7 @@ const TEST_ROUTES = [
   { path: 'plan/:code', component: BlankPage },
   { path: 'calendar/:code', component: BlankPage },
   { path: 'flight/:code', component: BlankPage },
+  { path: 'bounce', canActivate: [() => new RedirectCommand(inject(Router).parseUrl('/map'), { replaceUrl: true })], component: BlankPage },
   { path: '**', redirectTo: '' },
 ];
 
@@ -47,8 +48,8 @@ async function settle(): Promise<void> {
   }
 }
 
-function setup(opts: { url?: string; storage?: Storage; now?: () => number } = {}) {
-  window.history.replaceState(null, '', `/${opts.url ?? ''}`);
+function setup(opts: { url?: string; storage?: Storage; now?: () => number; keepHistory?: boolean } = {}) {
+  if (!opts.keepHistory) window.history.replaceState(null, '', `/${opts.url ?? ''}`);
   const { spy, engine } = engineSpy();
   const clock = { now: NOW_MS };
   TestBed.configureTestingModule({
@@ -491,6 +492,55 @@ describe('AppStateService', () => {
       await back(state);
       expect(window.location.pathname).toBe('/map');
       expect(state.canGoBack()).toBe(false);
+    });
+
+    it('stamps every entry with its own index, and tells Back from Forward after a reload', async () => {
+      const first = await boot();
+      const router = TestBed.inject(Router);
+      first.state.goToDestination('LHR');
+      await settle();
+      await router.navigate(['/map']);
+      await settle();
+      expect((window.history.state as { acIdx: number }).acIdx).toBe(2);
+      // A reload: a fresh app on the same history entry (the router's navigationId restarts at 1).
+      TestBed.resetTestingModule();
+      const env = setup({ url: 'map', keepHistory: true });
+      const r2 = TestBed.inject(Router);
+      r2.initialNavigation();
+      await settle();
+      expect(env.state.canGoBack()).toBe(true); // the trail of paths is gone, the entries beneath are known by their index
+      const len = window.history.length;
+      let popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.back();
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/to/LHR');
+      expect(env.state.canGoBack()).toBe(true);
+      popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.forward();
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+      expect(env.state.canGoBack()).toBe(true);
+      // In-app Back twice walks the real entries down to Explore and writes nothing new.
+      await back(env.state);
+      expect(window.location.pathname).toBe('/to/LHR');
+      await back(env.state);
+      expect(window.location.pathname).toBe('/');
+      expect(env.state.canGoBack()).toBe(false);
+      expect(window.history.length).toBe(len);
+      expect((window.history.state as { acIdx: number }).acIdx).toBe(0);
+    });
+
+    it('a guard redirect with replaceUrl does not add an entry to the trail', async () => {
+      const { state, router } = await boot();
+      await router.navigate(['/bounce']);
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+      expect(state.canGoBack()).toBe(false);
+      state.goToDestination('LHR');
+      await settle();
+      expect(state.canGoBack()).toBe(true);
     });
 
     it('goUp to the previous entry steps back and updates it in place (calendar Done to plan)', async () => {

@@ -60,12 +60,26 @@ export function countryKeys(iso2: string): readonly string[] {
   return names.get((iso2 ?? '').toUpperCase()) ?? [];
 }
 
+const displayNames: Partial<Record<'en' | 'fr', Intl.DisplayNames | null>> = {};
+
+/** One Intl.DisplayNames per language (building one is slow; a suggestion list asks for dozens of names). */
+function displayNamesFor(lang: 'en' | 'fr'): Intl.DisplayNames | null {
+  if (!(lang in displayNames)) {
+    try {
+      displayNames[lang] = new Intl.DisplayNames([lang === 'fr' ? 'fr-CA' : 'en'], { type: 'region' });
+    } catch {
+      displayNames[lang] = null;
+    }
+  }
+  return displayNames[lang] ?? null;
+}
+
 /** Country name in a language ('SC', 'fr' → 'Seychelles'); the code when Intl cannot tell. */
 export function countryNameIn(iso2: string, lang: 'en' | 'fr'): string {
   const code = (iso2 ?? '').toUpperCase();
   if (!/^[A-Z]{2}$/.test(code)) return '';
   try {
-    return new Intl.DisplayNames([lang === 'fr' ? 'fr-CA' : 'en'], { type: 'region' }).of(code) ?? code;
+    return displayNamesFor(lang)?.of(code) ?? code;
   } catch {
     return code;
   }

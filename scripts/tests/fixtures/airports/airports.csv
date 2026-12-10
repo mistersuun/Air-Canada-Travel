@@ -11,3 +11,4 @@
 10,"DUPM","medium_airport","Dup Medium",20.0,20.0,1,"EU","FR","FR-IDF","Lyon","yes",,"LYS",,,,,
 11,"DUPL","large_airport","Dup Large",20.5,20.5,1,"EU","FR","FR-IDF","Lyon","yes",,"LYS",,,,,
 12,"NOCITY","medium_airport","Cityless Field",21.0,21.0,1,"EU","FR","FR-IDF","","yes",,"CLF",,,,,
+13,"CYMX","large_airport","Montreal International (Mirabel) Airport",45.679,-74.0387,270,"NA","CA","CA-QC","Montréal","yes","CYMX","YMX","CYMX","YMX",,,

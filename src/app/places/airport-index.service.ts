@@ -1,4 +1,4 @@
-import { Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { DestroyRef, DOCUMENT, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { AIRPORTS_URL, AirportIndex, SearchRow, decodeAirports, fallbackAirports, searchAirports } from './airport-search';
 import { FETCH_TIMEOUT_BIG_MS, fetchWithTimeout } from '../utils/fetch-timeout';
 
@@ -27,23 +27,43 @@ export class AirportIndexService {
   private readonly indexSig = signal<AirportIndex | null>(null);
   private pending: Promise<boolean> | null = null;
   private fallback: AirportIndex | null = null;
+  /** A load has failed and the full list has not arrived since: Air Canada's own airports stay on offer, also while a retry runs. */
+  private readonly failedSig = signal(false);
+
+  constructor() {
+    const win = inject(DOCUMENT).defaultView;
+    if (win) {
+      const onOnline = () => { if (this.failedSig()) void this.ensureLoaded(true); };
+      win.addEventListener('online', onOnline);
+      inject(DestroyRef).onDestroy(() => win.removeEventListener('online', onOnline));
+    }
+  }
 
   readonly status = this.statusSig.asReadonly();
   /** The loaded index, or null until then. */
   readonly index = this.indexSig.asReadonly();
+  /** True while only Air Canada's airports are on offer because the full list could not be loaded. */
+  readonly offline = computed(() => this.failedSig() && !this.indexSig());
 
-  /** Loads the index once; resolves true when ready. Never rejects; a failure can be retried. */
-  ensureLoaded(): Promise<boolean> {
+  /**
+   * Loads the index once; resolves true when ready. Never rejects. After a
+   * failure it does not fetch again on every call (every keystroke asks): the
+   * caller passes `retry` once per focus, and the browser's 'online' event retries too.
+   */
+  ensureLoaded(retry = false): Promise<boolean> {
     if (this.indexSig()) return Promise.resolve(true);
+    if (this.failedSig() && !retry && !this.pending) return Promise.resolve(false);
     this.pending ??= (async () => {
       this.statusSig.set('loading');
       try {
         const idx = decodeAirports(await this.fetcher());
         if (!idx) throw new Error('bad airports.json');
         this.indexSig.set(idx);
+        this.failedSig.set(false);
         this.statusSig.set('ready');
         return true;
       } catch {
+        this.failedSig.set(true);
         this.statusSig.set('error');
         return false;
       } finally {
@@ -55,7 +75,7 @@ export class AirportIndexService {
 
   /** The loaded index, or Air Canada's airports alone when it could not load. Reactive. */
   private current(): AirportIndex | null {
-    return this.indexSig() ?? (this.statusSig() === 'error' ? (this.fallback ??= fallbackAirports()) : null);
+    return this.indexSig() ?? (this.failedSig() ? (this.fallback ??= fallbackAirports()) : null);
   }
 
   /** Matching rows (empty until loaded). Reactive. */

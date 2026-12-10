@@ -14,7 +14,7 @@ import { SearchCardComponent } from './search-card.component';
 /** Wed Oct 7 2026, 08:00 in Montréal. */
 const CLOCK = Date.parse('2026-10-07T12:00:00Z');
 
-async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE) {
+async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE, expand = true) {
   const storage = new MemoryStorage();
   storage.setItem('ac.prefs.v1', JSON.stringify({ hub }));
   TestBed.configureTestingModule({
@@ -34,6 +34,10 @@ async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => F
     fixture.detectChanges();
   };
   await settle();
+  if (expand) {
+    el.querySelector<HTMLButtonElement>('[data-search-open]')!.click();
+    await settle();
+  }
   const field = (role: 'from' | 'to') => el.querySelector<HTMLInputElement>(`input[data-field=${role}]`)!;
   /** Types in a field and picks the first row with Enter. */
   const choose = async (role: 'from' | 'to', text: string) => {
@@ -57,12 +61,105 @@ async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => F
     await new Promise(r => setTimeout(r, 5));
     await settle();
   };
-  return { fixture, el, nav, field, choose, setDate, search, settle };
+  const state = TestBed.inject(AppStateService);
+  return { fixture, el, nav, state, field, choose, setDate, search, settle };
 }
 
 beforeEach(() => setLocale('en'));
 
 describe('SearchCardComponent', () => {
+  it('is one summary row until tapped, then opens its fields', async () => {
+    const { el, settle, field } = await setup('YUL', undefined, false);
+    expect(el.querySelector('input')).toBeNull();
+    const row = el.querySelector<HTMLButtonElement>('[data-search-open]')!;
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelector('[data-search-summary]')!.textContent).toBe('YUL · Where to? · Dates');
+    row.click();
+    await settle();
+    expect(field('from').value).toBe('YUL · Montréal');
+    el.querySelector<HTMLButtonElement>('[data-search-close]')!.click();
+    await settle();
+    expect(el.querySelector('input')).toBeNull();
+  });
+
+  it('keeps From, To and dates when it is rebuilt (Back from a result)', async () => {
+    const a = await setup();
+    await a.choose('to', 'lisbon');
+    await a.setDate('[data-dep]', '2026-11-10');
+    await a.setDate('[data-ret]', '2026-11-17');
+    a.el.querySelector<HTMLButtonElement>('[data-search-close]')!.click();
+    await a.settle();
+    expect(a.el.querySelector('[data-search-summary]')!.textContent).toBe('YUL · LIS · Nov 10 – Nov 17');
+    a.fixture.destroy();
+    const again = TestBed.createComponent(SearchCardComponent);
+    again.detectChanges();
+    const el2 = again.nativeElement as HTMLElement;
+    expect(el2.querySelector('[data-search-summary]')!.textContent).toBe('YUL · LIS · Nov 10 – Nov 17');
+    el2.querySelector<HTMLButtonElement>('[data-search-open]')!.click();
+    again.detectChanges();
+    expect(el2.querySelector<HTMLInputElement>('[data-dep]')!.value).toBe('2026-11-10');
+    expect(el2.querySelector<HTMLInputElement>('input[data-field=to]')!.value).toBe('LIS · Lisbon');
+  });
+
+  it('searches from the From hub: it becomes the hub of the visit and the URL carries it', async () => {
+    const { choose, search, nav, state, field } = await setup();
+    await choose('from', 'yvr');
+    await choose('to', 'lisbon');
+    await search();
+    expect(state.hub()).toBe('YVR');
+    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YVR' } });
+    expect(field).toBeDefined();
+  });
+
+  it('a hub as To is never sent to Reach or the planner: a line says so', async () => {
+    const { choose, search, nav, el } = await setup();
+    await choose('to', 'yvr');
+    await search();
+    expect(nav).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('Searching flights to Vancouver is not available yet');
+    await choose('from', 'kitchener');
+    await choose('to', 'yul');
+    await search();
+    expect(nav).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('to Montréal is not available yet');
+  });
+
+  it('from an airport Air Canada flies to, a hub opens that destination\'s Ways home from the hub', async () => {
+    const { choose, setDate, search, nav, state } = await setup();
+    await choose('from', 'lisbon');
+    await choose('to', 'yul');
+    await setDate('[data-dep]', '2026-11-10');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YUL', tab: 'returns' } });
+    expect(state.selectedDateKey()).toBe('2026-11-10');
+    await new Promise(r => setTimeout(r, 5));
+    expect(state.notice()?.message).toBe('Flights LIS → YUL are listed under Ways home.');
+  });
+
+  it('says what is wrong with the dates', async () => {
+    const { choose, setDate, search, nav, el, settle } = await setup();
+    await choose('to', 'lisbon');
+    const err = () => el.querySelector('[data-search-error]')?.textContent ?? '';
+    await setDate('[data-dep]', '2026-10-01');
+    await search();
+    expect(err()).toContain('The departure date is in the past. Choose Oct 7, 2026 or later.');
+    await setDate('[data-dep]', '');
+    await setDate('[data-ret]', '2026-11-17');
+    await search();
+    expect(err()).toContain('Add a departure date');
+    await setDate('[data-dep]', '2027-12-30');
+    await setDate('[data-ret]', '');
+    await search();
+    expect(err()).toContain('Schedules are published to Dec 3, 2027.');
+    await setDate('[data-dep]', '2026-11-10');
+    el.querySelector<HTMLInputElement>('[data-ret]')!.value = '2026-11-05';
+    el.querySelector<HTMLInputElement>('[data-ret]')!.dispatchEvent(new Event('input'));
+    await settle();
+    await search();
+    expect(err()).toContain('The return date must be after the departure date.');
+    expect(nav).not.toHaveBeenCalled();
+  });
+
   it('starts From at the current hub, with an empty To and a round trip', async () => {
     const { field, el } = await setup('YYZ');
     expect(field('from').value).toBe('YYZ · Toronto');
@@ -118,7 +215,7 @@ describe('SearchCardComponent', () => {
     const { choose, search, nav, el } = await setup();
     await choose('from', 'kitchener');
     await choose('to', 'lisbon');
-    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('From Kitchener: nearest Air Canada hub is Toronto');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('From YKF (Kitchener, Canada): nearest Air Canada hub is Toronto');
     await search();
     expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YYZ' } });
   });
@@ -127,7 +224,7 @@ describe('SearchCardComponent', () => {
     setLocale('fr');
     const { choose, el } = await setup();
     await choose('from', 'kitchener');
-    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('De Kitchener : la plaque tournante d’Air Canada la plus proche est');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('De YKF (Kitchener, Canada) : la plaque tournante d’Air Canada la plus proche est');
     expect(el.querySelector('form')!.getAttribute('aria-label')).toBe('Rechercher des vols');
   });
 

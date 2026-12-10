@@ -33,7 +33,7 @@ let seq = 0;
     <label class="af__l" [attr.for]="inputId">{{ label() }}</label>
     <input class="af__i" type="text" role="combobox" [id]="inputId" autocomplete="off" autocapitalize="off" spellcheck="false"
            enterkeyhint="search" [attr.data-field]="role()" [placeholder]="t('home.find.placeholder')"
-           aria-autocomplete="list" [attr.aria-expanded]="expanded()" [attr.aria-controls]="listId"
+           aria-autocomplete="list" [attr.aria-expanded]="expanded()" [attr.aria-controls]="expanded() ? listId : null"
            [attr.aria-activedescendant]="activeId()" [value]="text()"
            (focus)="onFocus($event)" (input)="onInput($event)" (keydown)="onKey($event)" (blur)="onBlur()">
     @if (expanded()) {
@@ -42,7 +42,7 @@ let seq = 0;
           <li role="option" class="af__o" [id]="optionId(i)" [class.on]="i === active()" [class.in]="r.indent"
               [attr.aria-selected]="i === active()" [attr.data-code]="r.code" (mousedown)="$event.preventDefault()" (click)="pick(r)">
             <span class="af__t">{{ rowLabel(r) }}</span>
-            @if (r.ac) { <span class="af__ac">{{ t('home.find.badge') }}</span> }
+            @if (r.ac) { <span class="ui-visually-hidden">. </span><span class="af__ac">{{ t('home.find.badge') }}</span> }
           </li>
         }
       </ul>
@@ -50,6 +50,9 @@ let seq = 0;
     <div class="ui-visually-hidden" role="status" aria-live="polite">{{ status() }}</div>
     @if (typed() && !rows().length && query().length >= min) {
       <p class="af__none ui-sub" data-airport-none>{{ loading() ? t('home.find.loading') : t('home.find.noMatch') }}</p>
+    }
+    @if (typed() && airports.offline() && query().length >= min) {
+      <p class="af__none ui-sub" data-airport-offline>{{ t('home.find.offline') }}</p>
     }
   `,
   styles: [`
@@ -80,7 +83,7 @@ let seq = 0;
   `],
 })
 export class AirportFieldComponent {
-  private readonly airports = inject(AirportIndexService);
+  protected readonly airports = inject(AirportIndexService);
 
   readonly role = input.required<'from' | 'to'>();
   readonly label = input.required<string>();
@@ -117,7 +120,7 @@ export class AirportFieldComponent {
   }
 
   protected onFocus(e: FocusEvent): void {
-    void this.airports.ensureLoaded();
+    void this.airports.ensureLoaded(true); // one retry per focus after a failed load
     (e.target as HTMLInputElement).select();
   }
 
@@ -162,7 +165,13 @@ export class AirportFieldComponent {
     }
   }
 
+  /** Leaving the field keeps what was typed when it is unambiguous: an exact IATA or city code ('lhr'), or the only suggestion. */
   protected onBlur(): void {
+    const r = this.typed() ? this.rows() : [];
+    if (r.length && (r.length === 1 || r[0].code.toLowerCase() === this.query().toLowerCase())) {
+      this.pick(r[0]);
+      return;
+    }
     this.close(true);
   }
 

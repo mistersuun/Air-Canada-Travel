@@ -12,7 +12,7 @@ import { hubDisplayName } from '../../ui/format';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
 import { destPath, gatewayPath } from '../../ui/links';
 import { SegComponent, SegOption } from '../../ui/seg.component';
-import { airportTz } from '../../utils/airports';
+import { airportTz, findDestination } from '../../utils/airports';
 import { todayKey } from '../../utils/time';
 import { flightsOn, nextFlightDate } from '../../utils/week';
 import { GatewayRow, ReachParams, dayLabel, formatHome, gatewayRow, parseHome, readReachParams, reachQueryParams } from './reach-model';
@@ -75,7 +75,9 @@ type Editing = 'dep' | 'home' | 'hub';
                 } @else {
                   <p class="ui-sub">{{ nextDirect() ? t('places.reach.noNonstopNext', { hub: p().hub, date: depLabel(), next: nextDirectLabel() }) : t('places.reach.noNonstop', { hub: p().hub, date: depLabel() }) }}</p>
                 }
-                <a class="ui-btn ui-btn--dark ui-btn--sm" [routerLink]="dest(code)" [queryParams]="state.globalParams()">{{ t('places.reach.open', { place: placeName() }) }}</a>
+                @if (hasPage(code)) {
+                  <a class="ui-btn ui-btn--dark ui-btn--sm" [routerLink]="dest(code)" [queryParams]="state.globalParams()">{{ t('places.reach.open', { place: placeName() }) }}</a>
+                }
               </section>
             }
             @if (!served() || !directOnDep()) {
@@ -359,6 +361,11 @@ export class ReachPage {
     const p = this.p();
     const home = p.home.dateKey < dep ? { ...p.home, dateKey: dep } : p.home;
     return { ...this.state.globalParams(), ...reachQueryParams({ ...p, dep, home }) };
+  }
+
+  /** A destination page exists for a city Air Canada flies to, not for a hub (/to/<hub> goes back to Explore). */
+  protected hasPage(code: string): boolean {
+    return !!findDestination(code);
   }
 
   protected dest(code: string): string[] {

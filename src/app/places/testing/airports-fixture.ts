@@ -1,0 +1,33 @@
+/** A small airports.json in the real format (scripts/build-airports.py), for specs. */
+export const FIXTURE_AIRPORTS_FILE = {
+  v: 1,
+  source: 'fixture',
+  licence: 'Public domain (OurAirports)',
+  asOf: '2026-12-01',
+  cols: ['iata', 'name', 'city', 'country', 'lat', 'lon'],
+  rows: [
+    ['CDG', 'Paris Charles de Gaulle Airport', 'Paris', 'FR', 49.01, 2.55],
+    ['HND', 'Tokyo International Airport', 'Tokyo', 'JP', 35.55, 139.78],
+    ['KIX', 'Kansai International Airport', 'Osaka', 'JP', 34.43, 135.24],
+    ['LGW', 'London Gatwick Airport', 'London', 'GB', 51.15, -0.19],
+    ['LHR', 'London Heathrow Airport', 'London', 'GB', 51.47, -0.45],
+    ['LIS', 'Lisbon Humberto Delgado Airport', 'Lisbon', 'PT', 38.78, -9.14],
+    ['NRT', 'Narita International Airport', 'Tokyo', 'JP', 35.76, 140.39],
+    ['ORY', 'Paris Orly Airport', 'Paris', 'FR', 48.72, 2.38],
+    ['PRI', 'Praslin Island Airport', 'Praslin', 'SC', -4.32, 55.69],
+    ['SEZ', 'Seychelles International Airport', 'Victoria', 'SC', -4.67, 55.52],
+    ['YHU', 'Montréal / Saint-Hubert Airport', 'Montréal', 'CA', 45.52, -73.42],
+    ['YQB', 'Québec City Jean Lesage International Airport', 'Québec', 'CA', 46.79, -71.39],
+    ['YUL', 'Montreal / Pierre Elliott Trudeau International Airport', 'Montréal', 'CA', 45.47, -73.74],
+    ['YYZ', 'Toronto Pearson International Airport', 'Toronto', 'CA', 43.68, -79.62],
+    ['YKF', 'Region of Waterloo International Airport', 'Kitchener', 'CA', 43.46, -80.38],
+    ['ZZZ', 'Lone Field', 'Nowhereville', 'XX', 10, 10],
+  ],
+  metro: [
+    ['YMQ', 'Montreal', 'Montréal', 'CA', ['YUL', 'YHU']],
+    ['LON', 'London', 'Londres', 'GB', ['LHR', 'LGW']],
+    ['PAR', 'Paris', 'Paris', 'FR', ['CDG', 'ORY']],
+    ['TYO', 'Tokyo', 'Tokyo', 'JP', ['HND', 'NRT']],
+    ['NYC', 'New York', 'New York', 'US', ['JFK', 'LGA']],
+  ],
+};

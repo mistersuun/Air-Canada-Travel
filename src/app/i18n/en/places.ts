@@ -125,7 +125,7 @@ export const places = {
   'places.prep.timeDiff': '{diff} vs {hub}',
   // place search and stuck tonight (ui/)
   'places.search.label': 'Search a city or airport',
-  'places.search.none': 'No place found. Try the city name.',
+  'places.search.none': 'No place found. Try the city name or the country.',
   'places.search.noneDest': 'No place found. Trips start from your hub, so pick where you are going.',
   'places.search.noneLoading': 'No place found yet. Looking through more cities...',
   'places.search.airport': 'Airport {code}',

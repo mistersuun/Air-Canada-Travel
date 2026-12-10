@@ -1,0 +1,178 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { setLocale } from '../../i18n/locale';
+import { AIRPORTS_FETCH } from '../../places/airport-index.service';
+import { CITIES_FETCH } from '../../places/city-index.service';
+import { FIXTURE_AIRPORTS_FILE } from '../../places/testing/airports-fixture';
+import { FIXTURE_CITIES_FILE } from '../../places/testing/cities-fixture';
+import { AppStateService, NOW } from '../../state/app-state.service';
+import { PREFS_STORAGE } from '../../state/prefs.service';
+import { MemoryStorage } from '../../state/testing';
+import { SearchCardComponent } from './search-card.component';
+
+/** Wed Oct 7 2026, 08:00 in Montréal. */
+const CLOCK = Date.parse('2026-10-07T12:00:00Z');
+
+async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE) {
+  const storage = new MemoryStorage();
+  storage.setItem('ac.prefs.v1', JSON.stringify({ hub }));
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
+      { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
+      { provide: CITIES_FETCH, useValue: cities },
+    ],
+  });
+  const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  TestBed.inject(AppStateService);
+  const fixture = TestBed.createComponent(SearchCardComponent);
+  const el = fixture.nativeElement as HTMLElement;
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  await settle();
+  const field = (role: 'from' | 'to') => el.querySelector<HTMLInputElement>(`input[data-field=${role}]`)!;
+  /** Types in a field and picks the first row with Enter. */
+  const choose = async (role: 'from' | 'to', text: string) => {
+    const input = field(role);
+    input.dispatchEvent(new FocusEvent('focus'));
+    await settle();
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    await settle();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+  };
+  const setDate = async (sel: string, v: string) => {
+    const i = el.querySelector<HTMLInputElement>(sel)!;
+    i.value = v;
+    i.dispatchEvent(new Event('input'));
+    await settle();
+  };
+  const search = async () => {
+    el.querySelector<HTMLButtonElement>('[data-search-go]')!.click();
+    await new Promise(r => setTimeout(r, 5));
+    await settle();
+  };
+  return { fixture, el, nav, field, choose, setDate, search, settle };
+}
+
+beforeEach(() => setLocale('en'));
+
+describe('SearchCardComponent', () => {
+  it('starts From at the current hub, with an empty To and a round trip', async () => {
+    const { field, el } = await setup('YYZ');
+    expect(field('from').value).toBe('YYZ · Toronto');
+    expect(field('to').value).toBe('');
+    expect(el.querySelector('[data-ret]')).not.toBeNull();
+    expect(el.querySelector('[data-nearest-hub]')).toBeNull();
+    expect(el.querySelector('[data-pick-calendar]')).toBeNull();
+  });
+
+  it('swaps From and To', async () => {
+    const { field, choose, el, settle } = await setup();
+    await choose('to', 'lisbon');
+    expect(field('to').value).toBe('LIS · Lisbon');
+    el.querySelector<HTMLButtonElement>('[data-swap]')!.click();
+    await settle();
+    expect(field('from').value).toBe('LIS · Lisbon');
+    expect(field('to').value).toBe('YUL · Montréal');
+  });
+
+  it('YUL to LIS with dates goes to /plan/LIS with from, dep and ret', async () => {
+    const { choose, setDate, search, nav, el } = await setup();
+    await choose('to', 'lisbon');
+    await setDate('[data-dep]', '2026-11-10');
+    await setDate('[data-ret]', '2026-11-17');
+    expect(el.querySelector('[data-pick-calendar]')!.getAttribute('href')).toContain('/calendar/LIS');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/plan', 'LIS'], { queryParams: { from: 'YUL', dep: '2026-11-10', ret: '2026-11-17' } });
+  });
+
+  it('one way keeps no return date; a return that is not after the departure is cleared', async () => {
+    const { choose, setDate, search, nav, el, settle } = await setup();
+    await choose('to', 'lisbon');
+    await setDate('[data-dep]', '2026-11-10');
+    await setDate('[data-ret]', '2026-11-17');
+    await setDate('[data-dep]', '2026-11-20');
+    expect(el.querySelector<HTMLInputElement>('[data-ret]')!.value).toBe('');
+    await setDate('[data-ret]', '2026-11-25');
+    el.querySelectorAll<HTMLButtonElement>('app-seg button')[1].click();
+    await settle();
+    expect(el.querySelector('[data-ret]')).toBeNull();
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/plan', 'LIS'], { queryParams: { from: 'YUL', dep: '2026-11-20' } });
+  });
+
+  it('without dates goes to the destination page', async () => {
+    const { choose, search, nav } = await setup();
+    await choose('to', 'lisbon');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YUL' } });
+  });
+
+  it('a From that is not a hub is replaced by the nearest hub, with a line saying so', async () => {
+    const { choose, search, nav, el } = await setup();
+    await choose('from', 'kitchener');
+    await choose('to', 'lisbon');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('From Kitchener: nearest Air Canada hub is Toronto');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YYZ' } });
+  });
+
+  it('says it in French', async () => {
+    setLocale('fr');
+    const { choose, el } = await setup();
+    await choose('from', 'kitchener');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('De Kitchener : la plaque tournante d’Air Canada la plus proche est');
+    expect(el.querySelector('form')!.getAttribute('aria-label')).toBe('Rechercher des vols');
+  });
+
+  it('an airport Air Canada does not fly to goes to Reach for the city it serves, carrying the dates', async () => {
+    const { choose, setDate, search, nav } = await setup();
+    await choose('to', 'sez');
+    await setDate('[data-dep]', '2026-11-10');
+    await setDate('[data-ret]', '2026-11-17');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/reach', 'gn-241131'], { queryParams: { hub: 'YUL', dep: '2026-11-10', home: '2026-11-17T22:00' } });
+  });
+
+  it('Reach without dates carries only the hub', async () => {
+    const { choose, search, nav } = await setup();
+    await choose('to', 'seychelles');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/reach', 'gn-241131'], { queryParams: { hub: 'YUL' } });
+  });
+
+  it('says so when no city is near the airport or the city index cannot load', async () => {
+    const a = await setup();
+    await a.choose('to', 'zzz');
+    await a.search();
+    expect(a.nav).not.toHaveBeenCalled();
+    expect(a.el.querySelector('[data-search-error]')!.textContent).toContain('No city record found near ZZZ');
+    TestBed.resetTestingModule();
+    const b = await setup('YUL', async () => { throw new Error('offline'); });
+    await b.choose('to', 'sez');
+    await b.search();
+    expect(b.nav).not.toHaveBeenCalled();
+    expect(b.el.querySelector('[data-search-error]')).not.toBeNull();
+  });
+
+  it('refuses an empty To, the same airport twice, and a To that is the nearest hub', async () => {
+    const { choose, search, nav, el, field, settle } = await setup();
+    await search();
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('Choose where to go.');
+    await choose('to', 'yul');
+    await search();
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('Choose two different airports.');
+    await choose('from', 'saint-hubert');
+    await search();
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('The nearest Air Canada hub to Montréal is Montréal');
+    expect(nav).not.toHaveBeenCalled();
+    expect(field('from').value).toContain('YHU');
+    await settle();
+  });
+});

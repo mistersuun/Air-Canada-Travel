@@ -18,6 +18,7 @@ const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
   'data.region.europe', 'data.hub.YUL',
   'format.via', 'format.range.twoMonths', 'commute.base', 'commute.bufferOpt', 'home.entry.tag.visa',
   'home.destinations', 'home.week.destinations', 'home.badge.at', 'home.filter.sort.az', 'home.chips.via',
+  'home.find.badge', 'home.find.count',
   // trips (chunk A)
   'trips.mode.train', 'trips.modeLabel.train', 'trips.tab.plan', 'trips.leg.mode', 'trips.leg.note', 'trips.off.trains', 'trips.off.photos',
   'today.mode.train', 'passes.add.photo', 'passes.add.pdf', 'passes.add.date',

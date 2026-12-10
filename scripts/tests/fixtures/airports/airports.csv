@@ -1,0 +1,13 @@
+"id","ident","type","name","latitude_deg","longitude_deg","elevation_ft","continent","iso_country","iso_region","municipality","scheduled_service","icao_code","iata_code","gps_code","local_code","home_link","wikipedia_link","keywords"
+1,"CYUL","large_airport","Montreal / Pierre Elliott Trudeau International Airport",45.470556,-73.740833,118,"NA","CA","CA-QC","Montréal","yes","CYUL","YUL","CYUL","YUL",,,
+2,"CYHU","medium_airport","Montréal / Saint-Hubert Airport",45.5175,-73.416944,90,"NA","CA","CA-QC","Montréal","yes","CYHU","YHU","CYHU","YHU",,,
+3,"FSIA","large_airport","Seychelles International Airport",-4.67434,55.521801,10,"AF","SC","SC-20","Victoria","yes","FSIA","SEZ","FSIA","",,,
+4,"XXXX","small_airport","Tiny Strip",10.0,10.0,1,"AF","SC","SC-01","Nowhere","yes",,"TNY",,,,,
+5,"YYYY","medium_airport","No Service Field",11.0,11.0,1,"EU","FR","FR-IDF","Paris","no",,"ZZZ",,,,,
+6,"ZZZZ","heliport","Heli",12.0,12.0,1,"EU","FR","FR-IDF","Paris","yes",,"HLI",,,,,
+7,"LFPG","large_airport","Paris Charles de Gaulle Airport",49.0128,2.55,392,"EU","FR","FR-IDF","Paris","yes","LFPG","CDG","LFPG","",,,
+8,"LFPO","large_airport","Paris Orly Airport",48.7233,2.3794,291,"EU","FR","FR-IDF","Paris","yes","LFPO","ORY","LFPO","",,,
+9,"NOIATA","medium_airport","Has No Code",13.0,13.0,1,"EU","FR","FR-IDF","Paris","yes",,,,,,,
+10,"DUPM","medium_airport","Dup Medium",20.0,20.0,1,"EU","FR","FR-IDF","Lyon","yes",,"LYS",,,,,
+11,"DUPL","large_airport","Dup Large",20.5,20.5,1,"EU","FR","FR-IDF","Lyon","yes",,"LYS",,,,,
+12,"NOCITY","medium_airport","Cityless Field",21.0,21.0,1,"EU","FR","FR-IDF","","yes",,"CLF",,,,,

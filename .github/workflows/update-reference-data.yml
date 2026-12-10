@@ -5,6 +5,7 @@ name: Update Reference Data
 #   public/data/fx.json          ECB reference rates via Frankfurter (CAD base)
 #   public/data/holidays.json    public holidays (Nager.Date), this year and next
 #   public/data/visa.json        entry requirements by passport (Passport Index data, MIT)
+#   public/data/airports.json    airports for the From / To search (OurAirports, public domain)
 # Weekly is enough: the app shows each source's own date, and a missing or
 # stale file only hides the line it feeds.
 
@@ -39,7 +40,7 @@ jobs:
       - name: Builder unit tests
         run: |
           pip install pytest==9.1.1
-          python -m pytest -q scripts/tests/test_reference_data.py scripts/tests/test_build_visa.py
+          python -m pytest -q scripts/tests/test_reference_data.py scripts/tests/test_build_visa.py scripts/tests/test_build_airports.py
 
       - name: Build advisories.json
         # Refuses to write under 80% of destination countries.
@@ -57,13 +58,18 @@ jobs:
         continue-on-error: true
         run: python3 scripts/build-visa.py
 
+      - name: Build airports.json
+        # OurAirports (public domain). Refuses to write under 1500 airports. If it fails, the old file stays.
+        continue-on-error: true
+        run: python3 scripts/build-airports.py
+
       - name: Diff summary
         run: |
-          git add -N public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json
+          git add -N public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json public/data/airports.json
           {
             echo '### reference data diff'
             echo '```'
-            git diff --stat -- public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json || true
+            git diff --stat -- public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json public/data/airports.json || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -84,10 +90,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git diff --quiet -- public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json && exit 0
+          git diff --quiet -- public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json public/data/airports.json && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json
+          git add public/data/advisories.json public/data/fx.json public/data/holidays.json public/data/visa.json public/data/airports.json
           git commit -m "chore: update advisories, exchange rates, holidays and visa requirements"
           # Other data workflows push to the same branch: rebase onto it and retry.
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"

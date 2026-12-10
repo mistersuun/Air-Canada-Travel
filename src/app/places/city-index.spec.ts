@@ -10,7 +10,7 @@ const names = (q: string, limit = 6) => searchCities(index, q, limit).map(r => `
 
 describe('decodeCities', () => {
   it('decodes the columnar file', () => {
-    expect(index.rows.length).toBe(10);
+    expect(index.rows.length).toBe(12);
     const sev = index.byId.get(2510911)!;
     expect(sev).toMatchObject({
       name: 'Seville', alt: ['Sevilla', 'Sevilha', 'Siviglia'], iso2: 'ES', admin1: 'Andalusia',
@@ -24,6 +24,28 @@ describe('decodeCities', () => {
     expect(decodeCities({ v: 2 })).toBeNull();
     expect(decodeCities({ ...FIXTURE_CITIES_FILE, cols: { ...FIXTURE_CITIES_FILE.cols, name: ['x'] } })).toBeNull();
     expect(decodeCities('garbage')).toBeNull();
+  });
+});
+
+describe('searchCities by country', () => {
+  it('lists a country\'s cities for its English or French name, biggest first', () => {
+    expect(names('Seychelles')).toEqual(['Victoria/SC', 'Beau Vallon/SC']);
+    expect(names('seychelles')[0]).toBe('Victoria/SC');
+    expect(names('Espagne')).toEqual(['Seville/ES', 'Granada/ES', 'Dos Hermanas/ES']);
+    expect(names('spain')[0]).toBe('Seville/ES');
+  });
+
+  it('ranks a country match after city-name matches and ignores short queries', () => {
+    // 'portugal' names no city; 'lis' matches Lisbon by name only.
+    expect(names('portugal')).toEqual(['Lisbon/PT']);
+    expect(names('lis')).toEqual(['Lisbon/PT']);
+    // 'es' is under the country minimum: no country listing.
+    expect(names('es')).not.toContain('Dos Hermanas/ES');
+  });
+
+  it('keeps a city whose name is also a country-less match above country matches', () => {
+    const r = searchCities(index, 'victoria', 6).map(c => c.name);
+    expect(r[0]).toBe('Victoria');
   });
 });
 

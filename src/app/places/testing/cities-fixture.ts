@@ -50,6 +50,8 @@ export const FIXTURE_CITIES: FixtureCity[] = [
   { id: 5128581, name: 'New York City', alt: ['New York', 'Nueva York'], cc: 'US', admin1: 'New York', lat: 40.71, lng: -74.01, popK: 8804, tz: 'America/New_York' },
   { id: 2517117, name: 'Granada', alt: ['Grenade'], cc: 'ES', admin1: 'Andalusia', lat: 37.19, lng: -3.61, popK: 234, tz: 'Europe/Madrid' },
   { id: 9999001, name: 'Dos Hermanas', cc: 'ES', admin1: 'Andalusia', lat: 37.28, lng: -5.92, popK: 133, tz: 'Europe/Madrid' },
+  { id: 241131, name: 'Victoria', cc: 'SC', lat: -4.62, lng: 55.45, popK: 26, tz: 'Indian/Mahe' },
+  { id: 241130, name: 'Beau Vallon', cc: 'SC', lat: -4.62, lng: 55.43, popK: 4, tz: 'Indian/Mahe' },
 ];
 
 export const FIXTURE_CITIES_FILE: CitiesFile = encodeCities(FIXTURE_CITIES);

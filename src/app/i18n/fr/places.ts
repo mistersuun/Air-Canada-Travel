@@ -125,7 +125,7 @@ export const places: Translation<typeof en> = {
   'places.prep.timeDiff': '{diff} par rapport à {hub}',
   // place search and stuck tonight (ui/)
   'places.search.label': 'Rechercher une ville ou un aéroport',
-  'places.search.none': 'Aucun lieu trouvé. Essayez le nom de la ville.',
+  'places.search.none': 'Aucun lieu trouvé. Essayez le nom de la ville ou du pays.',
   'places.search.noneDest': 'Aucun lieu trouvé. Les voyages partent de votre plaque tournante\u00a0: choisissez plutôt votre destination.',
   'places.search.noneLoading': 'Aucun lieu trouvé pour l\'instant. Recherche dans d\'autres villes…',
   'places.search.airport': 'Aéroport {code}',

@@ -27,20 +27,25 @@ export type CityIndexStatus = 'idle' | 'loading' | 'ready' | 'error';
 export class CityIndexService {
   private readonly fetcher = inject(CITIES_FETCH);
   private readonly statusSig = signal<CityIndexStatus>('idle');
-  private index: CityIndex | null = null;
+  private index_: CityIndex | null = null;
   private pending: Promise<boolean> | null = null;
 
   readonly status = this.statusSig.asReadonly();
 
+  /** The loaded index, or null until then. */
+  index(): CityIndex | null {
+    return this.index_;
+  }
+
   /** Loads the index once; resolves true when ready. Never rejects; a failure can be retried. */
   ensureLoaded(): Promise<boolean> {
-    if (this.index) return Promise.resolve(true);
+    if (this.index_) return Promise.resolve(true);
     this.pending ??= (async () => {
       this.statusSig.set('loading');
       try {
         const idx = decodeCities(await this.fetcher());
         if (!idx) throw new Error('bad cities.json');
-        this.index = idx;
+        this.index_ = idx;
         this.statusSig.set('ready');
         return true;
       } catch {
@@ -55,7 +60,7 @@ export class CityIndexService {
 
   /** Matching cities (empty until loaded), best first. */
   search(q: string, limit = 6): CityHit[] {
-    return searchCities(this.index, q, limit).map(cityHit);
+    return searchCities(this.index_, q, limit).map(cityHit);
   }
 
   /** 'gn-…' once loaded (with acCode when AC serves the city), or 'ac-…' anytime; null when unknown. */
@@ -66,7 +71,7 @@ export class CityIndexService {
       const place = placeFromDestination(p.code);
       return place.iso2 ? place : null;
     }
-    const rec = this.index?.byId.get(p.geonameId);
+    const rec = this.index_?.byId.get(p.geonameId);
     return rec ? placeFromHit(cityHit(rec)) : null;
   }
 }

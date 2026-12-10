@@ -43,7 +43,8 @@
       "resources": {
         "files": [
           "/data/cities.json",
-          "/data/airport-info.json"
+          "/data/airport-info.json",
+          "/data/airports.json"
         ]
       }
     },

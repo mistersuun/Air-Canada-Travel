@@ -12,6 +12,7 @@ import { IconComponent } from '../components/shared/icons.component';
 import { shortcutAllowed } from '../shell/keyboard';
 import { isOutside, weekRangeLabel } from './format';
 import { type DayCount, countWords } from '../planner/round-trip';
+import { dayMarker } from '../pages/calendar/cal-model';
 
 export interface StripDay {
   key: string;
@@ -64,6 +65,7 @@ export const SWIPE_PX = 50;
             <b class="tn">{{ d.date }}</b>
             @if (counts(); as cs) {
               <span class="ct tn" [class.dm--hatch]="cs[$index]?.state === 'unpublished'">{{ countText(cs[$index]) }}</span>
+              @if (marker(cs[$index]); as m) { <i [class]="'dm dm--' + m" aria-hidden="true"></i> }
             } @else {
               <i class="dt" [class.is-on]="hasDot($index, d)"></i>
             }
@@ -122,6 +124,9 @@ export const SWIPE_PX = 50;
     .dt.is-on { background: var(--teal); }
     .ct { display: block; min-height: 14px; margin-top: 1px; font-size: 11px; font-weight: 650; color: var(--ink-2); border-radius: 4px; }
     .d.on .ct { color: #FFFFFF; }
+    .d.on .dm { --dm-c: #FFFFFF; }
+    .d.is-past:not(.on) .dm { opacity: .5; }
+    .ct + .dm { margin-top: 2px; }
     .d.is-past:not(.on) .ct { color: var(--ink-3); }
     .d.is-out b, .d.is-past:not(.on) b { color: var(--ink-3); }
     .d.is-past:not(.on) .dt.is-on { opacity: .45; }
@@ -236,6 +241,12 @@ export class WeekStripComponent {
     if (!c) return '';
     if (c.state === 'loading') return '·';
     return c.state === 'ok' ? String(c.total) : '–';
+  }
+
+  /** The nonstop / connections bar under a published count (the calendar's markers). */
+  protected marker(c: DayCount | null | undefined): 'solid' | 'dotted' | null {
+    const m = c ? dayMarker(c) : null;
+    return m === 'solid' || m === 'dotted' ? m : null;
   }
 
   protected weekRange(offset: number): string {

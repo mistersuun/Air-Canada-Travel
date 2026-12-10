@@ -149,7 +149,7 @@ abstract class MonthBase {
     }
     .n { font-size: 15px; font-weight: 650; line-height: 1.1; }
     .c { font-size: 12px; font-weight: 650; line-height: 1; min-height: 12px; color: var(--ink-2); }
-    .dm { color: var(--teal); margin-top: 1px; }
+    .dm { margin-top: 1px; }
     .dm--sp { visibility: hidden; }
     .d:focus-visible { outline-offset: -2px; border-radius: 14px; }
     .d:not(.off):hover .n { color: var(--red); }
@@ -165,7 +165,8 @@ abstract class MonthBase {
     .mk--b { border: 1.5px solid var(--ink-2); }
     .d.mid { background: color-mix(in srgb, var(--red) 10%, transparent); }
     .d.s, .d.e { color: #FFFFFF; }
-    .d.s .c, .d.e .c, .d.s .dm, .d.e .dm { color: #FFFFFF; }
+    .d.s .c, .d.e .c { color: #FFFFFF; }
+    .d.s .dm, .d.e .dm { --dm-c: #FFFFFF; }
     .d.s .mk--h, .d.e .mk--h { background: #FFFFFF; }
     .d.s .mk--b, .d.e .mk--b { border-color: #FFFFFF; }
     .d.s:hover .n, .d.e:hover .n { color: #FFFFFF; }
@@ -275,7 +276,7 @@ interface ListRow {
       display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 6px; text-align: left;
       border-bottom: 1px solid var(--hair); color: var(--ink); font-size: 14px; font-weight: 550; line-height: 1.3;
     }
-    .lr .dm { flex: none; margin: 0; color: var(--teal); }
+    .lr .dm { flex: none; margin: 0; }
     .lr__t { min-width: 0; overflow-wrap: anywhere; }
     .lr.on { box-shadow: inset 3px 0 0 var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
   `],

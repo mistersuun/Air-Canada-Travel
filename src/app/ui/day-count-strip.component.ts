@@ -75,7 +75,6 @@ interface StripCell {
     .dcs__d { font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
     .dcs__m { font-size: 13px; font-weight: 650; }
     .dcs__l { font-size: 12px; color: var(--ink-2); min-height: 1.2em; }
-    .dcs__c .dm { color: var(--blue); }
     .dcs__c.is-zero { border: 1px dashed var(--ink-2); background: transparent; }
     /* Past and before-departure days are inactive (ink-3); 'not published' carries information, so it keeps ink-2. */
     .dcs__c.is-dim .dcs__d, .dcs__c.is-dim .dcs__m, .dcs__c.is-dim .dcs__l { color: var(--ink-3); }

@@ -34,6 +34,9 @@
   --blue: #0A84FF;
   --teal: #1F8A7A;
   --amber: #B7791F;
+  // Flight kinds in the calendar and day strips: nonstop (green) vs connections only (amber). 3:1+ on the cell backgrounds.
+  --nonstop: var(--teal);
+  --via: var(--amber);
   --red-fill: #D8222A;
   --land: #E6ECF3;
   --sea: #F7F9FC;
@@ -138,6 +141,8 @@
   --blue: #409CFF;
   --teal: #3FC1AC;
   --amber: #E0A546;
+  --nonstop: var(--teal);
+  --via: var(--amber);
   --red-fill: #E0242C;
   --land: #1A212C;
   --sea: #0E131A;
@@ -576,13 +581,18 @@ button.ui-link::after { content: ''; position: absolute; inset: -12px -6px; }
 
 // ── Day-count markers (round-trip planner, dates-spec §3) ─────────────────────
 // A count's shape says what kind of flights it counts; colour only repeats it.
-//   .dm--solid   14×3 filled bar: at least one nonstop
-//   .dm--dotted  14×3 dotted outline: connections only
+//   .dm--solid   32×4 filled bar, --nonstop colour: at least one nonstop
+//   .dm--dotted  32×4 dashed bar, --via colour: connections only
+// The colour is set by --dm-c (a selected cell overrides it to white).
 //   .dm--none    no flights (the count reads "–")
 //   .dm--hatch   on a cell: not yet published
-.dm { display: block; width: 14px; height: 3px; margin: 3px auto 0; border-radius: 2px; }
-.dm--solid { background: currentColor; }
-.dm--dotted { height: 3px; border: 1px dotted currentColor; background: transparent; box-sizing: border-box; }
+.dm { display: block; width: 32px; height: 4px; margin: 3px auto 0; border-radius: 2px; }
+.dm--solid { --dm-c: var(--nonstop); background: var(--dm-c); }
+.dm--dotted {
+  --dm-c: var(--via);
+  background: repeating-linear-gradient(90deg, var(--dm-c) 0 4px, transparent 4px 7px);
+  border-radius: 0;
+}
 .dm--none { background: transparent; }
 .dm--hatch {
   background-image: repeating-linear-gradient(45deg, var(--hair) 0 2px, transparent 2px 6px);

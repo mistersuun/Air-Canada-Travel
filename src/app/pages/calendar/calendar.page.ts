@@ -340,7 +340,6 @@ function writeLegendOpen(open: boolean): void {
     .bn__tg { flex: none; margin-left: auto; }
     .vw__k { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
     .vw__k span { display: inline-flex; align-items: center; gap: 6px; }
-    .vw__k .dm { color: var(--blue); }
     .chips { padding: 10px 16px 0; }
     .vw { padding: 10px 16px 4px; }
     .wkh {
@@ -378,7 +377,7 @@ function writeLegendOpen(open: boolean): void {
     .lg__h { font-size: 13px; font-weight: 650; margin-bottom: 6px; }
     .lg__l { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
     .lg__l li { display: flex; align-items: center; gap: 8px; }
-    .lg__l .dm { margin: 0; color: var(--teal); flex: none; }
+    .lg__l .dm { margin: 0; flex: none; }
     .lg__dash { width: 14px; text-align: center; font-weight: 650; }
     .lg__hatch { display: inline-block; width: 14px; height: 12px; border-radius: 3px; border: 1px solid var(--hair); }
     .lg__m { display: inline-block; width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; box-sizing: border-box; flex: none; }

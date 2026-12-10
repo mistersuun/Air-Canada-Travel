@@ -52,6 +52,7 @@ export const shell: Translation<typeof en> = {
   'shell.title.compare': 'Comparer · Routes',
   'shell.title.guide': 'Guide de la disponibilité · Routes',
   'shell.title.today': 'Aujourd\'hui · Routes',
+  'shell.title.search': 'Résultats de recherche · Routes',
   'shell.title.reach': 'Comment s\'y rendre · Routes',
   'shell.shortcuts.title': 'Raccourcis clavier',
   'shell.shortcuts.to': 'à',

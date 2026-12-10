@@ -189,31 +189,33 @@ describe('decideSearch', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'LIS', ret: '2027-03-01' })).toMatchObject({ dep: '2027-03-01', ret: null });
   });
 
-  it('replaces a From that is not a hub with the nearest hub', () => {
-    expect(decideSearch({ ...base, from: 'YHU', to: 'LIS' })).toMatchObject({ kind: 'plan', origin: { hub: 'YUL', fromCode: 'YHU' } });
+  it('sends a From that is not a hub to the results page, and keeps the nearest hub for Reach', () => {
+    expect(decideSearch({ ...base, from: 'YHU', to: 'LIS' })).toEqual({ kind: 'routes', from: 'YHU', to: 'LIS', dep: '2027-03-01', ret: '2027-03-08' });
+    expect(decideSearch({ ...base, from: 'LIS', to: 'CDG' })).toMatchObject({ kind: 'routes', from: 'LIS', to: 'CDG' });
+    expect(decideSearch({ ...base, from: 'YKF', to: 'SEZ' })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YYZ', fromCode: 'YKF' } });
     expect(originFor('YKF', pos)).toEqual({ hub: 'YYZ', fromCode: 'YKF' });
     expect(originFor('XXX', pos)).toBeNull();
   });
 
-  it('sends an airport Air Canada does not fly to to Reach', () => {
+  it('sends an airport Air Canada does not fly to to Reach, unless the route finder reaches it', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ' })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YUL' } });
+    const routable = (f: string, t: string, d: string | null) => f === 'YUL' && t === 'SEZ' && d === '2027-03-01';
+    expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ', routable })).toEqual({ kind: 'routes', from: 'YUL', to: 'SEZ', dep: '2027-03-01', ret: '2027-03-08' });
+    expect(decideSearch({ ...base, from: 'YYZ', to: 'SEZ', routable })).toMatchObject({ kind: 'reach' });
   });
 
-  it('never sends a hub to Reach or the planner', () => {
-    expect(decideSearch({ ...base, from: 'YUL', to: 'YVR' })).toEqual({ kind: 'hubTo', to: 'YVR' });
-    expect(decideSearch({ ...base, from: 'YUL', to: 'YYZ' })).toEqual({ kind: 'hubTo', to: 'YYZ' });
-    expect(decideSearch({ ...base, from: 'YKF', to: 'YUL' })).toEqual({ kind: 'hubTo', to: 'YUL' });
+  it('sends a hub as To to the results page, never to Reach or the planner', () => {
+    expect(decideSearch({ ...base, from: 'YUL', to: 'YVR' })).toMatchObject({ kind: 'routes', from: 'YUL', to: 'YVR' });
+    expect(decideSearch({ ...base, from: 'YUL', to: 'YYZ', dep: null })).toEqual({ kind: 'routes', from: 'YUL', to: 'YYZ', dep: null, ret: null });
+    expect(decideSearch({ ...base, from: 'YKF', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'YKF', to: 'YUL' });
+    expect(decideSearch({ ...base, from: 'YHU', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'YHU', to: 'YUL' });
+    expect(decideSearch({ ...base, from: 'LIS', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'LIS', to: 'YUL', dep: '2027-03-01' });
   });
 
-  it('from an airport Air Canada flies to, a hub is its Ways home list', () => {
-    expect(decideSearch({ ...base, from: 'LIS', to: 'YUL' })).toEqual({ kind: 'waysHome', dest: 'LIS', hub: 'YUL', dep: '2027-03-01' });
-  });
-
-  it('refuses the same airport, the origin hub itself, and empty fields', () => {
+  it('refuses the same airport and empty fields', () => {
     expect(decideSearch({ ...base, from: 'LIS', to: 'LIS' })).toEqual({ kind: 'same' });
-    expect(decideSearch({ ...base, from: 'YHU', to: 'YUL' })).toMatchObject({ kind: 'sameHub', origin: { hub: 'YUL' } });
     expect(decideSearch({ ...base, from: 'YUL', to: '' })).toEqual({ kind: 'unknown' });
-    expect(decideSearch({ ...base, from: 'XXX', to: 'LIS' })).toEqual({ kind: 'unknown' });
+    expect(decideSearch({ ...base, from: 'XXX', to: 'SEZ' })).toEqual({ kind: 'unknown' });
   });
 });
 

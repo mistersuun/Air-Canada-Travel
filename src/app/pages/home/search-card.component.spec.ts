@@ -111,29 +111,31 @@ describe('SearchCardComponent', () => {
     expect(field).toBeDefined();
   });
 
-  it('a hub as To is never sent to Reach or the planner: a line says so', async () => {
-    const { choose, search, nav, el } = await setup();
+  it('a hub as To opens the results page (today when no date is set)', async () => {
+    const { choose, search, nav, el, settle } = await setup();
     await choose('to', 'yvr');
     await search();
-    expect(nav).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-search-error]')!.textContent).toContain('Searching flights to Vancouver is not available yet');
+    expect(el.querySelector('[data-search-error]')).toBeNull();
+    expect(nav).toHaveBeenCalledWith(['/search', 'YUL', 'YVR'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
+    nav.mockClear();
+    el.querySelector<HTMLButtonElement>('[data-search-open]')!.click();
+    await settle();
     await choose('from', 'kitchener');
     await choose('to', 'yul');
     await search();
-    expect(nav).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-search-error]')!.textContent).toContain('to Montréal is not available yet');
+    expect(nav).toHaveBeenCalledWith(['/search', 'YKF', 'YUL'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
   });
 
-  it('from an airport Air Canada flies to, a hub opens that destination\'s Ways home from the hub', async () => {
-    const { choose, setDate, search, nav, state } = await setup();
+  it('from an airport Air Canada flies to, a hub opens the results page with the dates', async () => {
+    const { choose, setDate, search, nav } = await setup();
     await choose('from', 'lisbon');
     await choose('to', 'yul');
     await setDate('[data-dep]', '2026-11-10');
+    await setDate('[data-ret]', '2026-11-17');
     await search();
-    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YUL', tab: 'returns' } });
-    expect(state.selectedDateKey()).toBe('2026-11-10');
-    await new Promise(r => setTimeout(r, 5));
-    expect(state.notice()?.message).toBe('Flights LIS → YUL are listed under Ways home.');
+    const [cmd, extras] = nav.mock.calls[0] as [string[], { queryParams: Record<string, string> }];
+    expect(cmd).toEqual(['/search', 'LIS', 'YUL']);
+    expect(extras.queryParams).toMatchObject({ dep: '2026-11-10', ret: '2026-11-17' });
   });
 
   it('says what is wrong with the dates', async () => {
@@ -211,20 +213,30 @@ describe('SearchCardComponent', () => {
     expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YUL' } });
   });
 
-  it('a From that is not a hub is replaced by the nearest hub, with a line saying so', async () => {
+  it('a From that is not a hub opens the results page from that airport, with no nearest-hub line', async () => {
     const { choose, search, nav, el } = await setup();
     await choose('from', 'kitchener');
     await choose('to', 'lisbon');
+    expect(el.querySelector('[data-nearest-hub]')).toBeNull();
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/search', 'YKF', 'LIS'], { queryParams: expect.objectContaining({ dep: expect.any(String) }) });
+  });
+
+  it('to an airport the route finder does not reach, a From that is not a hub is replaced by the nearest hub for Reach, with a line', async () => {
+    const { choose, search, nav, el } = await setup();
+    await choose('from', 'kitchener');
+    await choose('to', 'sez');
     expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('From YKF (Kitchener, Canada): nearest Air Canada hub is Toronto');
     await search();
-    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YYZ' } });
+    expect(nav).toHaveBeenCalledWith(['/reach', 'gn-241131'], { queryParams: { hub: 'YYZ' } });
   });
 
   it('says it in French', async () => {
     setLocale('fr');
     const { choose, el } = await setup();
     await choose('from', 'kitchener');
-    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('De YKF (Kitchener, Canada) : la plaque tournante d’Air Canada la plus proche est');
+    await choose('to', 'sez');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('la plaque tournante d’Air Canada la plus proche est');
     expect(el.querySelector('form')!.getAttribute('aria-label')).toBe('Rechercher des vols');
   });
 
@@ -258,18 +270,17 @@ describe('SearchCardComponent', () => {
     expect(b.el.querySelector('[data-search-error]')).not.toBeNull();
   });
 
-  it('refuses an empty To, the same airport twice, and a To that is the nearest hub', async () => {
-    const { choose, search, nav, el, field, settle } = await setup();
+  it('refuses an empty To and the same airport twice; a To that is the nearest hub is a search like any other', async () => {
+    const { choose, search, nav, el, field } = await setup();
     await search();
     expect(el.querySelector('[data-search-error]')!.textContent).toContain('Choose where to go.');
     await choose('to', 'yul');
     await search();
     expect(el.querySelector('[data-search-error]')!.textContent).toContain('Choose two different airports.');
-    await choose('from', 'saint-hubert');
-    await search();
-    expect(el.querySelector('[data-search-error]')!.textContent).toContain('The nearest Air Canada hub to Montréal is Montréal');
     expect(nav).not.toHaveBeenCalled();
+    await choose('from', 'saint-hubert');
     expect(field('from').value).toContain('YHU');
-    await settle();
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/search', 'YHU', 'YUL'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
   });
 });

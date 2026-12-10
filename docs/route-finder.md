@@ -2,7 +2,7 @@
 
 The planner, flight and destination pages search **hub → destination** with
 at most one connection (`utils/connections.ts findItineraries`). Wave 2 adds a
-general From → To search (`/search`) on a new engine,
+general From → To search (`/search/:orig/:dest?dep&ret&sort`) on a new engine,
 `src/app/planner/route-finder.ts`. This note records what the data can answer
 today and how the engine is built so wave 3 can add partner legs.
 

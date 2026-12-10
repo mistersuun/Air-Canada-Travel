@@ -3,8 +3,9 @@ import { seedOnboarded, watchErrors } from './helpers';
 
 /**
  * Home's From / To / Dates search at phone width: airport-code and country
- * search, and the routing of Search (a destination Air Canada flies to goes to
- * the round trip planner with the dates).
+ * search, and the routing of Search (from a hub to a destination Air Canada
+ * flies to: the round trip planner with the dates; a hub as To or a From that
+ * is not a hub: the multi-leg results page /search).
  */
 
 const PHONE = { width: 375, height: 812 };
@@ -108,15 +109,86 @@ test.describe('search card at 375px', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a hub as To is explained on the card, never sent to a dead end', async ({ page }) => {
+  test('a hub as To opens the results page: YUL to YVR lists nonstops and connections, and Back returns Home', async ({ page }) => {
+    const problems = await watchErrors(page);
     await seedOnboarded(page);
     await page.goto('/');
     await openCard(page);
+    await typeIn(page, 'from', 'yul');
+    await page.locator('input[data-field="from"]').press('Enter');
     await typeIn(page, 'to', 'yvr');
     await page.locator('input[data-field="to"]').press('Enter');
+    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    await page.locator('[data-dep]').fill(dep);
     await page.locator('[data-search-go]').click();
-    await expect(page.locator('[data-search-error]')).toContainText('Searching flights to Vancouver is not available yet');
-    expect(new URL(page.url()).pathname).toBe('/');
+
+    await expect(page).toHaveURL(/\/search\/YUL\/YVR\?/);
+    expect(new URL(page.url()).searchParams.get('dep')).toBe(dep);
+    await expect(page.locator('[data-search-title]')).toContainText('YUL → YVR');
+    const cards = page.locator('[data-list="out"] [data-card]');
+    await expect(cards.first()).toBeVisible();
+    // Nonstops are listed as one flight.
+    await expect(page.locator('[data-list="out"] [data-facts]').filter({ hasText: /^1 flight ·/ }).first()).toBeVisible();
+    await expect(page.locator('[data-strip="out"] [role=option]')).toHaveCount(7);
+    // Two sorts (no partner flight in the data); Fewest flights puts a nonstop first.
+    await expect(page.locator('[data-sort] button')).toHaveCount(2);
+    await page.locator('[data-sort] button', { hasText: 'Fewest flights' }).click();
+    await expect(page).toHaveURL(/sort=legs/);
+    await expect(page.locator('[data-list="out"] [data-facts]').first()).toContainText('1 flight');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.locator('[data-back]').click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(page.locator('[data-search-summary]')).toContainText('YVR');
+    expect(problems).toEqual([]);
+  });
+
+  test('a From that is not a hub opens the results page from that airport: LIS to YVR connects in Canada', async ({ page }) => {
+    const problems = await watchErrors(page);
+    await seedOnboarded(page);
+    await page.goto('/');
+    await openCard(page);
+    await typeIn(page, 'from', 'lis');
+    await page.locator('input[data-field="from"]').press('Enter');
+    await typeIn(page, 'to', 'yvr');
+    await page.locator('input[data-field="to"]').press('Enter');
+    const today = new Date().toISOString().slice(0, 10);
+    const dep = addDaysKey(today, 14);
+    const ret = addDaysKey(today, 21);
+    await page.locator('[data-dep]').fill(dep);
+    await page.locator('[data-ret]').fill(ret);
+    await page.locator('[data-search-go]').click();
+
+    await expect(page).toHaveURL(/\/search\/LIS\/YVR\?/);
+    const card = page.locator('[data-list="out"] [data-card]').first();
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-stop]').first()).toContainText(/(Montreal|Toronto)/);
+    await expect(card.locator('[data-facts]')).toContainText('2 flights');
+    // Ways home: YVR → LIS on the return day.
+    await expect(page.locator('[data-section="home"] h2')).toContainText('Ways home');
+    expect(problems).toEqual([]);
+  });
+
+  test('a hub → destination leg opens its flight page', async ({ page }) => {
+    await seedOnboarded(page);
+    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    await page.goto(`/search/YVR/LIS?dep=${dep}`);
+    const link = page.locator('[data-leg-link]').first();
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(page).toHaveURL(/\/flight\/LIS\//);
+  });
+
+  test('an airport with no published flights says so, and offers the nearest hub', async ({ page }) => {
+    await seedOnboarded(page);
+    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    await page.goto(`/search/YLW/LIS?dep=${dep}`);
+    const empty = page.locator('[data-empty="noFrom"]');
+    await expect(empty).toContainText('no flights from YLW');
+    await expect(empty.locator('[data-from-hub]')).toContainText('Search from YVR');
+    await empty.locator('[data-from-hub]').click();
+    await expect(page).toHaveURL(/\/plan\/LIS\?/);
+    expect(new URL(page.url()).searchParams.get('from')).toBe('YVR');
   });
 
   test('finds cities by their French names, and keeps a typed code when leaving the field', async ({ page }) => {

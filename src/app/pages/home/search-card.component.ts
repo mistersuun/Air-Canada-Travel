@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { getCoverage } from '../../data/schedule-index';
+import { getCoverage, getOriginCodes } from '../../data/schedule-index';
+import { findRoutes } from '../../planner/route-finder';
 import { IconComponent } from '../../components/shared/icons.component';
 import { locale } from '../../i18n/locale';
 import { t } from '../../i18n/t';
@@ -12,9 +13,9 @@ import { AirportChoice, AirportFieldComponent } from '../../places/ui/airport-fi
 import { planParams } from '../../planner/round-trip';
 import { AppStateService } from '../../state/app-state.service';
 import { hubDisplayName } from '../../ui/format';
-import { calendarPath, destPath, planPath, reachPath } from '../../ui/links';
+import { calendarPath, destPath, planPath, reachPath, searchPath } from '../../ui/links';
 import { SegComponent, SegOption } from '../../ui/seg.component';
-import { airportTz, findDestination } from '../../utils/airports';
+import { airportTz, findDestination, isHub } from '../../utils/airports';
 import { formatKey, todayKey } from '../../utils/time';
 import { DEFAULT_HOME_HHMM, formatHome } from '../reach/reach-model';
 import { SearchDraftService } from './search-draft.service';
@@ -22,9 +23,10 @@ import { SearchDraftService } from './search-draft.service';
 /**
  * The From / To / Dates search at the top of Home. Both fields take any
  * airport (code, city, airport name or country). Search goes to the round trip
- * planner for a destination Air Canada flies to, and to Reach for any other
- * airport. The planner only knows schedules out of a hub, so a From that is
- * not a hub is replaced by the nearest hub, and a line says so.
+ * planner from a hub to a destination Air Canada flies to, to the multi-leg
+ * results page (/search) for a hub as To or a From that is not a hub, and to
+ * Reach for an airport the route finder does not reach (from the nearest hub
+ * when From is not one, and a line says so). See decideSearch.
  */
 @Component({
   selector: 'app-search-card',
@@ -159,11 +161,12 @@ export class SearchCardComponent {
     return [this.from()?.code ?? '', this.to()?.code ?? t('home.find.summaryTo'), dates].join(' · ');
   });
 
-  /** The hub a non-hub From is searched from. */
+  /** The hub a non-hub From is searched from (only Reach does that; the results page starts at From itself). */
   protected readonly nearest = computed(() => {
     const code = this.from()?.code;
     if (!code) return null;
-    const o = originFor(code, this.pos);
+    const d = this.decision();
+    const o = d.kind === 'reach' ? d.origin : null;
     if (!o?.fromCode) return null;
     const a = this.airports.airport(code);
     return { code, city: a?.city ?? code, country: a ? countryNameIn(a.iso2, locale()) : '', hub: hubDisplayName(o.hub) };
@@ -222,11 +225,11 @@ export class SearchCardComponent {
   decision(): SearchDecision {
     return decideSearch({
       from: this.from()?.code ?? '', to: this.to()?.code ?? '',
-      dep: this.dep() || null, ret: this.trip() === 'round' ? this.ret() || null : null, pos: this.pos,
+      dep: this.dep() || null, ret: this.trip() === 'round' ? this.ret() || null : null, pos: this.pos, routable,
     });
   }
 
-  /** The message for a date problem, checked against the hub the search starts from. */
+  /** The message for a date problem, checked against the airport the search starts from (a hub, or From for /search). */
   private dateError(hub: string): string {
     const dep = this.dep() || null;
     const ret = this.trip() === 'round' ? this.ret() || null : null;
@@ -261,23 +264,17 @@ export class SearchCardComponent {
       case 'same':
         this.error.set(t('home.find.same'));
         return;
-      case 'sameHub':
-        this.error.set(t('home.find.sameHub', { city: this.airports.airport(this.from()?.code ?? '')?.city ?? d.origin.hub, hub: hubDisplayName(d.origin.hub) }));
-        return;
-      case 'hubTo':
-        this.error.set(t('home.find.hubTo', { hub: hubDisplayName(d.to) }));
-        return;
-      case 'waysHome': {
-        const msg = this.dateError(d.hub);
+      case 'routes': {
+        const msg = this.dateError(d.from);
         if (msg) {
           this.error.set(msg);
           return;
         }
-        this.useHub(d.hub);
-        if (d.dep) this.state.selectDay(d.dep);
+        if (isHub(d.from)) this.useHub(d.from);
         this.open.set(false);
-        void this.router.navigate(destPath(d.dest), { queryParams: { from: d.hub, tab: 'returns' } }).then(ok => {
-          if (ok) this.state.flash(t('home.find.waysHomeNote', { from: d.dest, hub: d.hub }));
+        const dep = d.dep ?? todayKey(airportTz(d.from), this.state.nowMs());
+        void this.router.navigate(searchPath(d.from, d.to), {
+          queryParams: { ...this.state.globalParams(), dep, ...(d.ret ? { ret: d.ret } : {}) },
         });
         return;
       }
@@ -335,4 +332,14 @@ export class SearchCardComponent {
       this.busy.set(false);
     }
   }
+}
+
+/**
+ * True when the route finder reaches `to` from `from`: on `dep` when given,
+ * else when any published (or, from wave 3, partner) leg lands there. An
+ * airport Air Canada does not fly to has none today, so it keeps Reach.
+ */
+export function routable(from: string, to: string, dep: string | null): boolean {
+  if (!getOriginCodes(to).length) return false;
+  return dep ? findRoutes(from, to, dep).length > 0 : true;
 }

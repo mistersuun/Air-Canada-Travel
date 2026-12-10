@@ -3,6 +3,7 @@ import { IconComponent } from '../components/shared/icons.component';
 import { t } from '../i18n/t';
 import { type DayCount, dayCountAria } from '../planner/round-trip';
 import { dayNum, shortDay } from './format';
+import { formatKey } from '../utils/time';
 import { tap } from './haptics';
 
 interface StripCell {
@@ -94,7 +95,8 @@ export class DayCountStripComponent {
 
   readonly days = input.required<readonly DayCount[]>();
   readonly selected = input<string | null>(null);
-  readonly variant = input<'out' | 'home'>('out');
+  /** 'out': flights out; 'home': ways home with nights; 'routes': itineraries of the route finder (/search). */
+  readonly variant = input<'out' | 'home' | 'routes'>('out');
   /** The listbox's accessible name ('Flights out on Friday, November 20'). */
   readonly label = input<string>('');
 
@@ -110,7 +112,7 @@ export class DayCountStripComponent {
     const home = this.variant() === 'home';
     // The first day and the first of each month carry the month ('Tue, Jun 1'), so a strip never reads ambiguously.
     return this.days().map((c, i, all) => {
-      const cell = cellOf(c, home);
+      const cell = this.variant() === 'routes' ? routeCellOf(c) : cellOf(c, home);
       return i === 0 || c.key.slice(0, 7) !== all[i - 1].key.slice(0, 7) ? { ...cell, day: shortDay(c.key) } : cell;
     });
   });
@@ -176,4 +178,19 @@ export function cellOf(c: DayCount, home: boolean): StripCell {
         : { ...base, mid: t('planner.flights', { n: c.total }), low: c.first ?? '', marker };
     }
   }
+}
+
+/** A cell counting itineraries ('9 options', first departure), for the route finder's results. Exported for specs. */
+export function routeCellOf(c: DayCount): StripCell {
+  const cell = cellOf(c, false);
+  if (c.state !== 'ok' && c.state !== 'none') return cell;
+  const words = t('planner.search.count', { n: c.total });
+  const date = formatKey(c.key, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  return {
+    ...cell,
+    mid: t('planner.search.cell', { n: c.total }),
+    aria: c.state === 'ok' && c.connecting
+      ? `${date}, ${words}, ${t('planner.search.cellSplit', { direct: c.direct, connecting: c.connecting })}`
+      : `${date}, ${words}`,
+  };
 }

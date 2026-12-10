@@ -77,6 +77,12 @@ export const routes: Routes = [
     title: 'shell.title.plan',
   },
   {
+    // From → To results of the multi-leg route finder: ?dep&ret&sort (docs/route-finder.md).
+    path: 'search/:orig/:dest',
+    loadComponent: () => import('./pages/search/search.page').then(m => m.SearchPage),
+    title: 'shell.title.search',
+  },
+  {
     path: 'trips',
     loadComponent: () => import('./pages/trips/trips.page').then(m => m.TripsPage),
     title: 'shell.title.trips',

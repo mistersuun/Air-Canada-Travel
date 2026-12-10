@@ -52,6 +52,7 @@ export const shell = {
   'shell.title.compare': 'Compare · Routes',
   'shell.title.guide': 'Standby guide · Routes',
   'shell.title.today': 'Today · Routes',
+  'shell.title.search': 'Search results · Routes',
   'shell.title.reach': 'Reach · Routes',
   'shell.shortcuts.title': 'Keyboard shortcuts',
   'shell.shortcuts.to': 'to',

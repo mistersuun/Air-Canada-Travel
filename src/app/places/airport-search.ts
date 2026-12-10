@@ -309,6 +309,12 @@ export interface SearchInput {
   ret: string | null;
   /** Positions for airports that are not Air Canada's (nearest hub). */
   pos: (code: string) => { lat: number; lng: number } | null;
+  /**
+   * True when the route finder has itineraries from → to (on dep, else on any
+   * day): an airport Air Canada does not fly to then gets the results page
+   * instead of Reach (partner legs, wave 3). Absent: never.
+   */
+  routable?: (from: string, to: string, dep: string | null) => boolean;
 }
 
 /** The hub the trip starts from, and whether it was chosen for the traveller. */
@@ -320,15 +326,12 @@ export interface Origin {
 
 export type SearchDecision =
   | { kind: 'same' }
-  | { kind: 'sameHub'; origin: Origin }
   | { kind: 'unknown' }
-  /** To is one of the Canadian hubs: no page lists flights between hubs yet. */
-  | { kind: 'hubTo'; to: string }
-  /** From is an airport Air Canada flies to and To is a hub: the destination page's Ways home list (dest → hub). */
-  | { kind: 'waysHome'; dest: string; hub: string; dep: string | null }
-  /** /plan/:to (dates) or /to/:to (none). */
+  /** From a hub to a destination Air Canada flies to: /plan/:to (dates) or /to/:to (none). */
   | { kind: 'plan'; to: string; origin: Origin; dep: string | null; ret: string | null }
-  /** Not an AC destination: the Reach page of the place the airport serves. */
+  /** Any other From / To the route finder serves (a hub as To, a From that is not a hub): /search/:from/:to. */
+  | { kind: 'routes'; from: string; to: string; dep: string | null; ret: string | null }
+  /** Not an airport the route finder reaches: the Reach page of the place it serves, from the (nearest) hub. */
   | { kind: 'reach'; to: string; origin: Origin; dep: string | null; ret: string | null };
 
 /** Origin hub for a From airport: itself when it is a hub, else the nearest hub. */
@@ -339,26 +342,27 @@ export function originFor(from: string, pos: SearchInput['pos']): Origin | null 
 }
 
 /**
- * What Search does. A destination Air Canada flies to goes to the round trip
- * planner (or the destination page without dates); any other airport goes to
- * Reach. The planner only knows schedules out of a hub, so an origin that is
- * not a hub is replaced by the nearest one. A hub as To is never sent to Reach
- * or the planner (neither can show it): from a destination Air Canada flies to
- * it opens that destination's Ways home list, else it is refused.
- * TODO(wave 2): multi-leg routing: carry the traveller from a non-hub origin to
- * the hub (feeder legs) instead of starting the search at the hub.
+ * What Search does (docs/route-finder.md):
+ * - From a hub to a destination Air Canada flies to: the round trip planner
+ *   (or the destination page without dates), as before.
+ * - A hub as To, or a From that is not a hub, with a To Air Canada flies to:
+ *   the multi-leg results page (/search), which also explains an origin with
+ *   no published flights.
+ * - Any other To: the results page when the route finder reaches it
+ *   (`routable`, partner legs from wave 3), else Reach from the From hub (a
+ *   From that is not a hub is replaced by the nearest one, and a line says so).
  */
 export function decideSearch(i: SearchInput): SearchDecision {
   if (!i.from || !i.to) return { kind: 'unknown' };
   if (i.from === i.to) return { kind: 'same' };
   const dep = i.dep || null;
-  if (isHub(i.to) && !isHub(i.from) && findDestination(i.from)) return { kind: 'waysHome', dest: i.from, hub: i.to, dep };
+  const ret = dep && i.ret && i.ret > dep ? i.ret : null;
+  const acTo = isHub(i.to) || !!findDestination(i.to);
+  if (isHub(i.from) && findDestination(i.to)) return { kind: 'plan', to: i.to, origin: { hub: i.from, fromCode: null }, dep, ret };
+  if (acTo || i.routable?.(i.from, i.to, dep)) return { kind: 'routes', from: i.from, to: i.to, dep, ret };
   const origin = originFor(i.from, i.pos);
   if (!origin) return { kind: 'unknown' };
-  if (origin.hub === i.to) return { kind: 'sameHub', origin };
-  if (isHub(i.to)) return { kind: 'hubTo', to: i.to };
-  const ret = dep && i.ret && i.ret > dep ? i.ret : null;
-  return { kind: findDestination(i.to) ? 'plan' : 'reach', to: i.to, origin, dep, ret };
+  return { kind: 'reach', to: i.to, origin, dep, ret };
 }
 
 /** Why the dates cannot be searched; null when they can. */

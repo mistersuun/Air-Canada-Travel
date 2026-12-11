@@ -206,6 +206,20 @@ describe('decideSearch', () => {
     expect(decideSearch({ ...base, from: 'YYZ', to: 'SEZ', routable })).toMatchObject({ kind: 'reach' });
   });
 
+  it('asks the route finder for the day it will search, with a partner leg: Seychelles from a hub, a non-hub From and a return', () => {
+    const seen: [string, string, string | null][] = [];
+    const routable = (f: string, t: string, d: string | null) => { seen.push([f, t, d]); return true; };
+    expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ', ret: null, routable })).toEqual({ kind: 'routes', from: 'YUL', to: 'SEZ', dep: '2027-03-01', ret: null });
+    expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ', dep: null, ret: null, routable })).toEqual({ kind: 'routes', from: 'YUL', to: 'SEZ', dep: null, ret: null });
+    expect(seen).toEqual([['YUL', 'SEZ', '2027-03-01'], ['YUL', 'SEZ', null]]);
+    // A hub never needs the finder: it is Air Canada's own.
+    seen.length = 0;
+    decideSearch({ ...base, from: 'YUL', to: 'YVR', routable });
+    expect(seen).toEqual([]);
+    // No routing that day: Reach, as before.
+    expect(decideSearch({ ...base, from: 'YUL', to: 'SEZ', routable: () => false })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YUL' } });
+  });
+
   it('sends a hub as To to the results page, never to Reach or the planner', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'YVR' })).toMatchObject({ kind: 'routes', from: 'YUL', to: 'YVR' });
     expect(decideSearch({ ...base, from: 'YUL', to: 'YYZ', dep: null })).toEqual({ kind: 'routes', from: 'YUL', to: 'YYZ', dep: null, ret: null });

@@ -6,6 +6,8 @@ import { rec, route } from '../../data/testing/schedule-fixtures';
 import { setLocale } from '../../i18n/locale';
 import { AIRPORTS_FETCH } from '../../places/airport-index.service';
 import { FIXTURE_AIRPORTS_FILE } from '../../places/testing/airports-fixture';
+import { decodePartners, installPartners, type PartnerRow } from '../../planner/partners';
+import { PARTNERS_FETCH } from '../../planner/partners.service';
 import { resetRouteMemo, routeItinerary, toRouteLeg } from '../../planner/route-finder';
 import { AppStateService, NOW } from '../../state/app-state.service';
 import { PREFS_STORAGE } from '../../state/prefs.service';
@@ -29,7 +31,16 @@ const ROUTES = [
   route('YYZ', 'YVR', rec('AC101', '10:00', '12:05', '2026-09-01', '2027-03-28'), rec('AC105', '08:30', '10:35', '2026-09-01', '2027-03-28')),
   route('YVR', 'YUL', rec('AC300', '07:00', '14:45', '2026-09-01', '2027-03-28')),
   route('LIS', 'YUL', rec('AC835', '07:10', '09:10', '2026-09-01', '2027-03-28', 'Mon,Tue,Wed,Thu,Fri,Sat')),
+  route('YUL', 'CDG', rec('AC870', '21:25', '10:25', '2026-09-01', '2027-03-28')),
   route('YUL', 'LIS', rec('AC834', '22:10', '08:15', '2026-09-01', '2027-03-28', 'Mon,Wed,Fri')),
+];
+const SRC = { name: 'FlightStats', url: 'https://www.flightstats.com/v2/flight-tracker/MK/15' };
+/** Partner flights into Mauritius, which Air Canada does not fly to, from Paris (checked on the clock's day). */
+const PARTNER_ROWS: PartnerRow[] = [
+  { carrier: 'MK', carrierName: 'Air Mauritius', alliance: 'none', no: 'MK015', from: 'CDG', to: 'MRU', days: '123456', dep: '16:20', arr: '06:35', arrDay: 1,
+    codeshares: ['AF7964'], source: SRC, checked: '2026-11-14', confidence: 'medium' },
+  { carrier: 'AF', carrierName: 'Air France', alliance: 'skyteam', no: 'AF470', from: 'CDG', to: 'MRU', days: '123456', dep: '18:10', arr: '08:30', arrDay: 1,
+    source: { ...SRC, url: 'https://www.flightstats.com/v2/flight-tracker/AF/470' }, checked: '2026-11-14', confidence: 'medium' },
 ];
 const META: SchedulesMeta = { generatedAt: '2026-11-01T06:00:00Z', coverageFrom: '2026-09-01', coverageTo: '2027-03-28', hubToHub: true };
 /** Sat Nov 14 2026, 10:00 in Montréal. */
@@ -44,6 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetScheduleSource();
+  installPartners(null);
   resetRouteMemo();
 });
 
@@ -170,6 +182,38 @@ describe('search model', () => {
     expect(anyPartner([], [routeItinerary([{ ...f, kind: 'published' }])])).toBe(false);
     expect(cardOf(routeItinerary([f]), '24h').facts).toBe('1 flight · 1 partner flight');
   });
+
+  it('shows a partner leg with its airline, alliance, codeshares and the source line', () => {
+    const file = decodePartners({ v: 1, rows: PARTNER_ROWS })!;
+    installPartners(file);
+    resetRouteMemo();
+    const its = resultsOn('YUL', 'MRU', DAY, { minConnect: 60 }, 'arrival', TODAY, null);
+    expect(its.map(i => i.key)).toEqual(['AC870+MK015', 'AC870+AF470']);
+    const [mk, af] = its.map(i => cardOf(i, '24h').legs[1]);
+    expect(mk).toMatchObject({ flight: 'MK015', carrier: 'Air Mauritius', kind: 'partner', badge: 'Partner', link: null });
+    expect(mk.partner).toEqual({
+      alliance: null, codeshare: 'Also sold as AF7964', before: 'Times listed by ', source: 'FlightStats',
+      after: ', checked Nov 14, 2026 · check with Air Mauritius before you go', url: SRC.url, sourceAria: 'opens FlightStats in a new tab',
+    });
+    expect(af.partner!.alliance).toBe('SkyTeam');
+    expect(af.partner!.codeshare).toBeNull();
+    expect(cardOf(its[0], '24h').facts).toBe('2 flights · 1 partner flight');
+    expect(cardOf(its[0], '24h').legs[0].partner).toBeNull();
+  });
+
+  it('puts "Star Alliance" on a Star Alliance airline', () => {
+    const l = toRouteLeg({ ...estimatedInstance('FRA', 'CPT', DAY, '22:15', 680), estimated: false, flightNumber: 'LH576', aircraft: null }, 'partner', 'LH');
+    const leg = { ...l, partner: { carrierName: 'Lufthansa', alliance: 'star' as const, codeshares: [], source: SRC, checked: '2026-11-14' } };
+    expect(cardOf(routeItinerary([leg]), '24h').legs[0].partner!.alliance).toBe('Star Alliance');
+  });
+
+  it('says there is no routing to a place a partner flies to, not that Air Canada has no flights there', () => {
+    installPartners(decodePartners({ v: 1, rows: PARTNER_ROWS })!);
+    const ctx = { today: TODAY, coverage: null, dateLabel: label };
+    expect(emptyView('YUL', 'MRU', DAY, ctx).why).toBe('none');
+    expect(emptyView('YUL', 'MRU', DAY, ctx).text).toBe('No routing with up to 4 flights, Air Canada and a partner airline, YUL → MRU on 2026-11-19.');
+    expect(emptyView('YUL', 'SEZ', DAY, ctx).why).toBe('noTo');
+  });
 });
 
 // ── The page ─────────────────────────────────────────────────────────────────
@@ -196,6 +240,7 @@ async function render(inputs: Inputs, prefs: object = {}, flush = true) {
     providers: [
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
+      { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: PARTNER_ROWS }) },
     ],
   });
   const router = TestBed.inject(Router);
@@ -397,6 +442,45 @@ describe('SearchPage', () => {
   it("keeps this year's dates short", async () => {
     const { el } = await render({});
     expect(el.querySelector('[data-search-title]')!.textContent).not.toContain('2026');
+  });
+
+  it('lists Air Canada to Paris plus the partner flight to Mauritius, with its source line and the partner sort', async () => {
+    const { el } = await render({ dest: 'MRU' });
+    const cards = [...el.querySelectorAll('[data-list="out"] [data-card]')].map(c => c.getAttribute('data-card'));
+    expect(cards).toEqual(['AC870+MK015', 'AC870+AF470']);
+    const card = el.querySelector('[data-card="AC870+MK015"]')!;
+    expect(card.querySelector('[data-facts]')!.textContent!.trim()).toBe('2 flights · 1 partner flight');
+    const legs = card.querySelectorAll('.leg');
+    expect(legs[1].textContent).toContain('MK015');
+    expect(legs[1].textContent).toContain('Air Mauritius');
+    expect(legs[1].querySelector('.ui-tag')!.textContent).toContain('Partner');
+    expect(legs[1].querySelector('[data-codeshare]')!.textContent).toBe('Also sold as AF7964');
+    expect(legs[1].querySelector('[data-source]')!.textContent).toBe('Times listed by FlightStats, checked Nov 14, 2026 · check with Air Mauritius before you go');
+    const a = legs[1].querySelector<HTMLAnchorElement>('[data-source-link]')!;
+    expect(a.getAttribute('href')).toBe(SRC.url);
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(legs[0].querySelector('[data-partner]')).toBeNull();
+    expect(el.querySelector('[data-card="AC870+AF470"] [data-alliance]')!.textContent).toBe('SkyTeam');
+    expect([...el.querySelectorAll('[data-sort] button')].map(b => b.textContent!.trim())).toContain('Fewest partner flights');
+    expect(el.querySelector('[data-partner-note]')!.textContent).toBe("Partner flights are on another airline's staff-travel terms (separate listing and booking).");
+    // 16:20 with a 6 h 55 min wait after landing at 10:25: before a partner flight, past nothing; same day.
+    expect(card.querySelector('[data-stop]')!.textContent).toContain('Paris');
+  });
+
+  it('shows the partner leg in French', async () => {
+    setLocale('fr');
+    const { el } = await render({ dest: 'MRU' });
+    const leg = el.querySelector('[data-card="AC870+MK015"] [data-partner]')!;
+    expect(leg.querySelector('[data-source]')!.textContent).toContain('Horaires indiqués par FlightStats, vérifiés le');
+    expect(leg.querySelector('[data-codeshare]')!.textContent).toBe('Aussi vendu sous AF7964');
+    expect(el.querySelector('[data-card="AC870+MK015"] [data-facts]')!.textContent!.trim()).toBe('2 vols · 1 vol partenaire');
+    expect(el.querySelector('[data-partner-note]')!.textContent).toContain('conditions de voyage du personnel');
+  });
+
+  it('shows no partner footer when no result has a partner flight', async () => {
+    const { el } = await render({});
+    expect(el.querySelector('[data-partner-note]')).toBeNull();
   });
 
   it('turns ?sort=partner into the default order when no result has a partner flight', async () => {

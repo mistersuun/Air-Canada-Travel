@@ -15,6 +15,7 @@ import { departWindowLabel, regionLabel, tripLengthLabel, typeLabel } from './la
 const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
   'settings.language.en', 'settings.language.fr', 'settings.theme.auto', 'settings.photo',
   'shell.title.home', 'shell.title.page', 'planner.search.titleRoute', 'planner.search.cell',
+  'planner.search.alliance.star', 'planner.search.alliance.skyteam', 'planner.search.alliance.oneworld',
   'data.region.europe', 'data.hub.YUL',
   'format.via', 'format.range.twoMonths', 'commute.base', 'commute.bufferOpt', 'home.entry.tag.visa',
   'home.destinations', 'home.week.destinations', 'home.badge.at', 'home.filter.sort.az', 'home.chips.via',

@@ -5,6 +5,7 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
+import { PartnersService } from '../../planner/partners.service';
 import { stripKeys, type DayCount } from '../../planner/round-trip';
 import { DEFAULT_MAX_LEGS, type RouteOptions, type RouteSort } from '../../planner/route-finder';
 import { AppStateService } from '../../state/app-state.service';
@@ -179,6 +180,14 @@ function idle(fn: () => void): () => void {
                           <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
                         </div>
                       }
+                      @if (l.partner; as p) {
+                        <div class="leg__p" data-partner>
+                          @if (p.alliance) { <span class="ui-tag ui-tag--neutral" data-alliance>{{ p.alliance }}</span> }
+                          @if (p.codeshare) { <p class="leg__n tn" data-codeshare>{{ p.codeshare }}</p> }
+                          <p class="leg__n" data-source>{{ p.before }}<a class="ui-link" [href]="p.url" target="_blank" rel="noopener noreferrer"
+                            [attr.aria-label]="p.sourceAria" data-source-link>{{ p.source }}</a>{{ p.after }}</p>
+                        </div>
+                      }
                     </li>
                     @if (c.stops[$index]; as st) {
                       <li class="stop tn" [class.is-night]="st.overnight" [attr.data-stop]="st.overnight ? 'overnight' : 'connect'">
@@ -197,6 +206,7 @@ function idle(fn: () => void): () => void {
           }
         </ng-template>
         <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, ac: mct().ac, partner: mct().partner }) }}</p>
+        @if (partnerShown()) { <p class="foot ui-sub" data-partner-note>{{ t('planner.search.partnerNote') }}</p> }
         <p class="foot ui-sub">{{ t('flight.footer') }}</p>
       } @else {
         <div class="ui-card empty" role="status" data-empty="bad">
@@ -216,7 +226,7 @@ function idle(fn: () => void): () => void {
     .nw { white-space: nowrap; }
     .ctx { margin: 2px 0 12px; font-size: 13px; }
     .sort { display: block; margin-bottom: 4px; }
-    .sort ::ng-deep .seg__b { min-height: 44px; }
+    .sort ::ng-deep .seg__b { min-height: 44px; white-space: normal; text-align: center; line-height: 1.15; }
     .sec { margin-top: 18px; min-width: 0; }
     .sec .ui-sec-h { margin-bottom: 8px; align-items: center; gap: 8px; flex-wrap: wrap; }
     .sec h2 { margin: 0; }
@@ -239,6 +249,9 @@ function idle(fn: () => void): () => void {
     .leg__l2 sup { font-size: 10px; color: var(--red-ink); }
     .leg__b .ui-tag { grid-column: 2; grid-row: 1 / span 2; }
     .leg__chev { grid-column: 3; grid-row: 1 / span 2; color: var(--ink-3); font-size: 18px; }
+    .leg__p { display: grid; justify-items: start; gap: 4px; padding: 4px 10px 6px; }
+    .leg__n { margin: 0; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+    .leg__n a { text-decoration: underline; text-underline-offset: 2px; display: inline-block; padding: 4px 0; }
     .stop { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; color: var(--ink-2); }
     .stop.is-night { color: var(--amber-ink); font-weight: 600; }
     .rc__f { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
@@ -257,6 +270,7 @@ export class SearchPage {
   private readonly prefs = inject(PrefsService);
   private readonly router = inject(Router);
   private readonly airports = inject(AirportIndexService);
+  private readonly partners = inject(PartnersService);
 
   /** Path params (component input binding). */
   readonly orig = input<string>();
@@ -279,6 +293,8 @@ export class SearchPage {
   constructor() {
     // Names and positions of airports Air Canada does not fly to (the empty state's nearest hub).
     void this.airports.ensureLoaded();
+    // Partner flights (partners.json) join the search as soon as the file is in.
+    void this.partners.ensureLoaded();
     // Keep the picked days in view: the strips start days before them, wider than a phone.
     effect(() => {
       this.stripPlan();
@@ -322,7 +338,7 @@ export class SearchPage {
     readSearch(this.orig(), this.dest(), { dep: this.dep(), ret: this.ret(), sort: this.sort() }, this.todayFrom()));
 
   private readonly opts = computed(() => routeOptionsFor(this.state.connect()));
-  private readonly loading = computed(() => this.state.dataLoad() === 'loading');
+  private readonly loading = computed(() => this.state.dataLoad() === 'loading' || this.partners.status() === 'loading');
   private readonly fmt = computed(() => this.state.timeFormat());
 
   private readonly name = (code: string) => this.airports.airport(code)?.city ?? null;
@@ -357,6 +373,9 @@ export class SearchPage {
     return out;
   });
 
+  /** Some card has a partner flight: the footer explains their terms. */
+  protected readonly partnerShown = computed(() => anyPartner(...this.sections().flatMap(s => [s.cards, s.longer]).map(l => l.map(c => c.it))));
+
   /** Some section lists an itinerary (the sort is hidden otherwise). */
   protected readonly hasResults = computed(() => this.sections().some(s => s.cards.length > 0 || s.longer.length > 0));
 
@@ -382,10 +401,11 @@ export class SearchPage {
     const ext = this.ext();
     const loading = this.loading();
     const fmt = this.fmt();
+    const partners = this.partners.status();
     const mk = (from: string, to: string, center: string, e: { before: number; after: number }, min: string | null): StripPlan => {
       const today = todayKey(this.tzOf(from), this.state.nowMs());
       const keys = stripKeys(center, STRIP_SPAN + e.before, STRIP_SPAN + e.after, today);
-      const token = [from, to, today, min, loading, fmt, opts.minConnect, opts.maxLayover, opts.allowOvernight].join('|');
+      const token = [from, to, today, min, loading, fmt, opts.minConnect, opts.maxLayover, opts.allowOvernight, partners].join('|');
       return { from, to, keys, center, today, min, token, opts, loading, fmt };
     };
     out.out = mk(q.from, q.to, q.dep, ext.out, null);

@@ -4,16 +4,17 @@ import { IconComponent } from '../../components/shared/icons.component';
 import { HUBS } from '../../data/destinations';
 import { t } from '../../i18n/t';
 import { GroundTimetableService } from '../../places/ground-timetable.service';
-import { reachGateways } from '../../places/reach';
+import { partnerReach, reachGateways } from '../../places/reach';
+import { PartnersService } from '../../planner/partners.service';
 import { AppStateService } from '../../state/app-state.service';
 import { ProvenanceTagComponent } from '../../trips/ui/provenance-tag.component';
 import { DestPhotoComponent } from '../../ui/dest-photo.component';
 import { hubDisplayName } from '../../ui/format';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
-import { destPath, gatewayPath } from '../../ui/links';
+import { destPath, gatewayPath, searchPath } from '../../ui/links';
 import { SegComponent, SegOption } from '../../ui/seg.component';
 import { airportTz, findDestination } from '../../utils/airports';
-import { todayKey } from '../../utils/time';
+import { formatKey, todayKey } from '../../utils/time';
 import { flightsOn, nextFlightDate } from '../../utils/week';
 import { GatewayRow, ReachParams, dayLabel, formatHome, gatewayRow, parseHome, readReachParams, reachQueryParams } from './reach-model';
 import { reachPlace } from './reach-place';
@@ -95,6 +96,16 @@ type Editing = 'dep' | 'home' | 'hub';
                 <span class="ui-sub nn">{{ t('places.reach.notInData') }}</span>
               </div>
               <p class="ui-sub cov" data-coverage>{{ t('places.reach.coverage') }}</p>
+
+              @if (!rows().length && !unknownRows().length) {
+                @for (c of partnerCards(); track c.key) {
+                  <section class="ui-card empty" data-partner-reach [attr.aria-labelledby]="'pr-' + c.key">
+                    <h2 class="ui-h3" [id]="'pr-' + c.key">{{ c.title }}</h2>
+                    <p class="ui-sub">{{ c.text }}</p>
+                    <a class="ui-btn ui-btn--dark" [routerLink]="c.path" [queryParams]="c.query" data-partner-go>{{ c.go }}</a>
+                  </section>
+                }
+              }
 
               @if (!rows().length) {
                 <section class="ui-card empty" role="status">
@@ -275,9 +286,11 @@ export class ReachPage {
   protected readonly state = inject(AppStateService);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
+  private readonly partners = inject(PartnersService);
 
   constructor() {
     void inject(GroundTimetableService).ensureLoaded();
+    void this.partners.ensureLoaded();
     reachTitle(this.placeName);
   }
 
@@ -332,6 +345,27 @@ export class ReachPage {
     if (!place || this.directOnDep()) return { gateways: [], unknownOnward: [] };
     const p = this.p();
     return reachGateways({ place, hub: p.hub, dateKey: p.dep, includeOtherHubs: p.hubs, sort: p.sort, connect: this.state.connect() });
+  });
+
+  /**
+   * With no Air Canada gateway in range: partner flights into an airport within 150 km of the place
+   * (partners.json), each with a button to the results from this search's hub on its departure day.
+   */
+  protected readonly partnerCards = computed(() => {
+    const place = this.placeObj();
+    if (!place || this.partners.status() !== 'ready' || this.result().gateways.length || this.result().unknownOnward.length) return [];
+    const p = this.p();
+    return partnerReach(place, p.dep).map(c => ({
+      key: `${c.code}-${c.gateway}-${c.carrier}`,
+      title: t('places.reach.partnerTitle', { place: place.name, code: c.code, gateway: c.gatewayCity, carrier: c.carrierName }),
+      text: t('places.reach.partnerText', {
+        gateway: c.gatewayCity, carrier: c.carrierName, source: c.source.name,
+        date: formatKey(c.checked, { month: 'short', day: 'numeric', year: 'numeric' }),
+      }),
+      go: t('places.reach.partnerGo', { from: p.hub }),
+      path: searchPath(p.hub, c.code),
+      query: { ...this.state.globalParams(), dep: p.dep },
+    }));
   });
 
   readonly rows = computed<GatewayRow[]>(() => this.result().gateways.map(g => gatewayRow(g, this.p().dep)));

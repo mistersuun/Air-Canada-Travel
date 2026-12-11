@@ -7,6 +7,7 @@ import { isRouteOnly, routeOnlyText } from '../../data/route-network';
 import { getCoverage, getDestinationCodes, getOriginCodes, type Coverage } from '../../data/schedule-index';
 import { t } from '../../i18n/t';
 import { nearestHub } from '../../places/airport-search';
+import { partnerDestinations } from '../../planner/partners';
 import type { DayCount } from '../../planner/round-trip';
 import {
   ROUTE_SORTS, DEFAULT_MAX_LEGS, MIN_CONNECT, findRoutes, sortRoutes, type LegKind, type RouteItinerary, type RouteLeg, type RouteOptions, type RouteSort,
@@ -16,7 +17,7 @@ import { flightPath } from '../../ui/links';
 import { airportName, airportTz, findDestination, isHub } from '../../utils/airports';
 import { DEFAULT_MIN_CONNECT, type ConnectOptions } from '../../utils/connections';
 import type { LatLng } from '../../utils/geo';
-import { formatClock, formatDayOffset, isDateKey } from '../../utils/time';
+import { formatClock, formatDayOffset, formatKey, isDateKey } from '../../utils/time';
 
 export type TimeFormat = '12h' | '24h';
 
@@ -146,6 +147,20 @@ export function placeOf(code: string, name?: NameOf): string {
   return own !== code ? own : name?.(code) ?? code;
 }
 
+/** What a partner leg shows besides its times: alliance, codeshares and where the time is listed. */
+export interface PartnerView {
+  /** 'Star Alliance' for a member; null for an airline outside the three alliances. */
+  alliance: string | null;
+  /** 'Also sold as AC7618'; null when there is none. */
+  codeshare: string | null;
+  /** The source line, split around the linked source name. */
+  before: string;
+  source: string;
+  after: string;
+  url: string;
+  sourceAria: string;
+}
+
 export interface LegView {
   flight: string;
   carrier: string;
@@ -157,6 +172,8 @@ export interface LegView {
   plus: string;
   kind: LegKind;
   badge: string;
+  /** Partner legs only. */
+  partner: PartnerView | null;
   /** The flight page (hub → destination legs of Air Canada with a number), else null. */
   link: { path: string[]; query: Record<string, string> } | null;
   aria: string;
@@ -195,14 +212,33 @@ export function legLink(l: RouteLeg): LegView['link'] {
   return { path: [...flightPath(l.dest, l.dateKey), l.flightNumber.replace(/\s+/g, '')], query: { from: l.origin } };
 }
 
+/** The partner facts of a leg: alliance chip, codeshare line and the "Times listed by …" line with its link. */
+export function partnerView(l: RouteLeg): PartnerView | null {
+  const p = l.partner;
+  if (l.kind !== 'partner' || !p) return null;
+  const date = formatKey(p.checked, { month: 'short', day: 'numeric', year: 'numeric' });
+  const text = t('planner.search.partner.source', { source: p.source.name, date, carrier: p.carrierName });
+  const at = text.indexOf(p.source.name);
+  return {
+    alliance: p.alliance === 'none' ? null : t(`planner.search.alliance.${p.alliance}`),
+    codeshare: p.codeshares.length ? t('planner.search.partner.codeshare', { numbers: p.codeshares.map(prettyFlight).join(', ') }) : null,
+    before: at < 0 ? text : text.slice(0, at),
+    source: at < 0 ? '' : p.source.name,
+    after: at < 0 ? '' : text.slice(at + p.source.name.length),
+    url: p.source.url,
+    sourceAria: t('planner.search.partner.sourceOpens', { source: p.source.name }),
+  };
+}
+
 export function legView(l: RouteLeg, fmt: TimeFormat): LegView {
   const flight = l.flightNumber ? prettyFlight(l.flightNumber) : t('flight.est');
-  const carrier = carrierName(l.carrier);
+  const carrier = l.partner?.carrierName ?? carrierName(l.carrier);
   const dep = formatClock(l.depLocal, fmt);
   const arr = formatClock(l.arrLocal, fmt);
   const badge = t(`planner.search.kind.${l.kind}`);
   return {
     flight, carrier, from: l.origin, to: l.dest, dep, arr, plus: formatDayOffset(l.arrDayOffset), kind: l.kind, badge,
+    partner: partnerView(l),
     link: legLink(l),
     aria: t('planner.search.legAria', { flight, carrier, from: l.origin, dep, to: l.dest, arr, kind: badge }),
   };
@@ -266,8 +302,9 @@ export function emptyView(
     return out('noFrom', t('planner.search.empty.noFrom', { code: from }),
       n && n.code !== to ? { code: n.code, name: placeOf(n.code), km: n.km } : null);
   }
-  if (!getOriginCodes(to).length) return out('noTo', t('planner.search.empty.noTo', { code: to }));
-  return out('none', t('planner.search.empty.none', { n: DEFAULT_MAX_LEGS, from, to, date: ctx.dateLabel(day) }));
+  const partnerTo = partnerDestinations().includes(to);
+  if (!getOriginCodes(to).length && !partnerTo) return out('noTo', t('planner.search.empty.noTo', { code: to }));
+  return out('none', t(partnerTo ? 'planner.search.empty.nonePartner' : 'planner.search.empty.none', { n: DEFAULT_MAX_LEGS, from, to, date: ctx.dateLabel(day) }));
 }
 
 /** Today at an airport (UTC for one we have no zone for). */

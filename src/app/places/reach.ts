@@ -7,7 +7,9 @@
 import { DESTINATIONS, HUBS } from '../data/destinations';
 import { isCovered } from '../data/schedule-index';
 import type { Place } from '../trips/model';
-import { airportTz } from '../utils/airports';
+import { airportName, airportTz } from '../utils/airports';
+import { partnerAirportsNear, rowsInto, type PartnerRow } from '../planner/partners';
+import { airportPos } from '../planner/route-finder';
 import { ConnectOptions, Itinerary, compareItineraries, directItineraries, findItineraries } from '../utils/connections';
 import { greatCircleKm } from '../utils/geo';
 import { addDays } from '../utils/time';
@@ -37,6 +39,8 @@ export interface Gateway {
 }
 
 export const DEFAULT_REACH_RADIUS_KM = 900;
+/** A partner flight lands "near" a place within this distance of it. */
+export const PARTNER_REACH_RADIUS_KM = 150;
 export const DEFAULT_MAX_GATEWAYS = 6;
 /** How far ahead "next Fri Oct 9" looks. */
 export const NEXT_FLIGHT_WINDOW_DAYS = 14;
@@ -156,4 +160,37 @@ export function homeOptionsByAirport(
         .sort((a, b) => a.depUtc - b.depUtc),
     })),
   }));
+}
+
+/** A partner airline's flight into an airport near the place (public/data/partners.json), for the Reach card. */
+export interface PartnerReach {
+  /** The airport the partner flies into ('SEZ') and its distance from the place. */
+  code: string;
+  km: number;
+  /** The Air Canada gateway the flight leaves ('DXB'). */
+  gateway: string;
+  gatewayCity: string;
+  carrier: string;
+  carrierName: string;
+  source: PartnerRow['source'];
+  checked: string;
+}
+
+/**
+ * Partner flights into airports within 150 km of the place that apply on `dateKey` (a row applies from its
+ * `checked` date for 90 days), one per airport, gateway and airline, nearest airport first. The page shows them
+ * only when no Air Canada gateway lies within the Reach radius.
+ */
+export function partnerReach(place: Pick<Place, 'lat' | 'lng'>, dateKey: string, rows?: readonly PartnerRow[], radiusKm = PARTNER_REACH_RADIUS_KM): PartnerReach[] {
+  const out: PartnerReach[] = [];
+  for (const { code, km } of partnerAirportsNear(place, airportPos, radiusKm, rows)) {
+    const seen = new Set<string>();
+    for (const r of rowsInto(code, dateKey, rows)) {
+      const id = `${r.from}|${r.carrier}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ code, km, gateway: r.from, gatewayCity: airportName(r.from), carrier: r.carrier, carrierName: r.carrierName, source: r.source, checked: r.checked });
+    }
+  }
+  return out;
 }

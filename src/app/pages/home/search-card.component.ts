@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { getCoverage, getDestinationCodes, getOriginCodes } from '../../data/schedule-index';
+import { partnerDestinations } from '../../planner/partners';
+import { PartnersService } from '../../planner/partners.service';
 import { findRoutes } from '../../planner/route-finder';
 import { IconComponent } from '../../components/shared/icons.component';
 import { locale } from '../../i18n/locale';
@@ -16,7 +18,7 @@ import { hubDisplayName } from '../../ui/format';
 import { calendarPath, destPath, planPath, reachPath, searchPath } from '../../ui/links';
 import { SegComponent, SegOption } from '../../ui/seg.component';
 import { airportTz, findDestination, isHub } from '../../utils/airports';
-import { formatKey, todayKey } from '../../utils/time';
+import { addDays, formatKey, todayKey } from '../../utils/time';
 import { DEFAULT_HOME_HHMM, formatHome } from '../reach/reach-model';
 import { SearchDraftService } from './search-draft.service';
 
@@ -117,6 +119,7 @@ export class SearchCardComponent {
   private readonly router = inject(Router);
   private readonly airports = inject(AirportIndexService);
   private readonly cities = inject(CityIndexService);
+  private readonly partners = inject(PartnersService);
   private readonly draft = inject(SearchDraftService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -209,6 +212,8 @@ export class SearchCardComponent {
   protected setTo(c: AirportChoice): void {
     this.to.set(c);
     this.error.set('');
+    // An airport Air Canada does not fly to may be reached with a partner flight (partners.json).
+    if (!isHub(c.code) && !findDestination(c.code)) void this.partners.ensureLoaded();
   }
 
   protected setDep(e: Event): void {
@@ -257,9 +262,15 @@ export class SearchCardComponent {
     if (picked) this.draft.from.set({ choice: picked.choice, hub });
   }
 
-  protected search(e?: Event): void {
+  protected search(e?: Event, partnersTried = false): void {
     e?.preventDefault();
     this.error.set('');
+    // Partner flights decide between results and Reach for an airport Air Canada does not fly to: wait for the file once.
+    const to = this.to()?.code ?? '';
+    if (!partnersTried && to && !isHub(to) && !findDestination(to) && this.partners.status() !== 'ready') {
+      void this.partners.ensureLoaded().then(() => this.search(undefined, true));
+      return;
+    }
     const d = this.decision();
     switch (d.kind) {
       case 'unknown':
@@ -341,12 +352,21 @@ export class SearchCardComponent {
   }
 }
 
+/** How many days ahead a Search without dates looks for a partner routing. */
+const PARTNER_LOOKAHEAD_DAYS = 14;
+
 /**
  * True when the route finder reaches `to` from `from`: on `dep` when given,
- * else when any published (or, from wave 3, partner) leg lands there. An
- * airport Air Canada does not fly to has none today, so it keeps Reach.
+ * else when any published leg lands there. An airport only partner airlines
+ * serve (partners.json: SEZ) is routable when the finder, with those legs
+ * installed, finds an itinerary on `dep` (without dates: on one of the next
+ * two weeks); otherwise it keeps Reach.
  */
-export function routable(from: string, to: string, dep: string | null): boolean {
-  if (!getOriginCodes(to).length) return false;
-  return dep ? findRoutes(from, to, dep).length > 0 : true;
+export function routable(from: string, to: string, dep: string | null, today?: string): boolean {
+  if (getOriginCodes(to).length) return dep ? findRoutes(from, to, dep).length > 0 : true;
+  if (!partnerDestinations().includes(to)) return false;
+  if (dep) return findRoutes(from, to, dep).length > 0;
+  const start = today ?? todayKey(airportTz(from));
+  for (let i = 0; i <= PARTNER_LOOKAHEAD_DAYS; i++) if (findRoutes(from, to, addDays(start, i)).length > 0) return true;
+  return false;
 }

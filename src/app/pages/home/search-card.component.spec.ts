@@ -11,10 +11,15 @@ import { FIXTURE_CITIES_FILE } from '../../places/testing/cities-fixture';
 import { AppStateService, NOW } from '../../state/app-state.service';
 import { PREFS_STORAGE } from '../../state/prefs.service';
 import { MemoryStorage } from '../../state/testing';
+import { installPartners, type PartnerRow } from '../../planner/partners';
+import { PARTNERS_FETCH } from '../../planner/partners.service';
+import { resetRouteMemo } from '../../planner/route-finder';
 import { SearchCardComponent } from './search-card.component';
 
 /** Wed Oct 7 2026, 08:00 in Montréal. */
 const CLOCK = Date.parse('2026-10-07T12:00:00Z');
+
+let partnerRows: PartnerRow[] = [];
 
 async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE, expand = true) {
   const storage = new MemoryStorage();
@@ -24,6 +29,7 @@ async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => F
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
       { provide: CITIES_FETCH, useValue: cities },
+      { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: partnerRows }) },
     ],
   });
   const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -73,9 +79,21 @@ beforeEach(() => {
   setScheduleSource([
     route('YKF', 'YYZ', rec('AC8000', '08:00', '09:00', '2026-09-01', '2027-12-03')),
     route('LIS', 'YUL', rec('AC835', '07:10', '09:10', '2026-09-01', '2027-12-03')),
+    route('YUL', 'YYZ', rec('AC400', '07:00', '08:20', '2026-09-01', '2027-12-03')),
+    route('YYZ', 'DXB', rec('AC56', '10:00', '06:30', '2026-09-01', '2027-12-03')),
   ], { generatedAt: '2026-10-01T06:00:00Z', coverageFrom: '2026-09-01', coverageTo: '2027-12-03', hubToHub: true });
 });
-afterEach(() => resetScheduleSource());
+afterEach(() => {
+  resetScheduleSource();
+  installPartners(null);
+  resetRouteMemo();
+  partnerRows = [];
+});
+
+const EK705 = (checked: string): PartnerRow => ({
+  carrier: 'EK', carrierName: 'Emirates', alliance: 'none', no: 'EK705', from: 'DXB', to: 'SEZ', days: '123456', dep: '02:40', arr: '07:05', arrDay: 0,
+  source: { name: 'FlightStats', url: 'https://www.flightstats.com/v2/flight-tracker/EK/705' }, checked, confidence: 'medium',
+});
 
 describe('SearchCardComponent', () => {
   it('is one summary row until tapped, then opens its fields', async () => {
@@ -146,6 +164,42 @@ describe('SearchCardComponent', () => {
     const [cmd, extras] = nav.mock.calls[0] as [string[], { queryParams: Record<string, string> }];
     expect(cmd).toEqual(['/search', 'LIS', 'YUL']);
     expect(extras.queryParams).toMatchObject({ dep: '2026-11-10', ret: '2026-11-17' });
+  });
+
+  it('Seychelles: a partner routing that day opens the results; none keeps Reach', async () => {
+    partnerRows = [EK705('2026-12-10')];
+    const a = await setup();
+    await a.choose('to', 'sez');
+    await a.setDate('[data-dep]', '2026-12-14');
+    await a.setDate('[data-ret]', '');
+    await a.search();
+    expect(a.nav).toHaveBeenCalledWith(['/search', 'YUL', 'SEZ'], { queryParams: expect.objectContaining({ dep: '2026-12-14' }) });
+    a.nav.mockClear();
+    a.el.querySelector<HTMLButtonElement>('[data-search-open]')!.click();
+    await a.settle();
+    // A day outside the 90 days the times apply to: no partner leg, so Reach.
+    await a.setDate('[data-dep]', '2027-03-20');
+    await a.search();
+    expect(a.nav.mock.calls[0][0][0]).toBe('/reach');
+    expect(a.nav.mock.calls[0][0][1]).toBe('gn-241131');
+  });
+
+  it('Seychelles without dates looks two weeks ahead for a partner routing', async () => {
+    partnerRows = [EK705('2026-10-01')];
+    const a = await setup();
+    await a.choose('to', 'sez');
+    await a.setDate('[data-ret]', '');
+    await a.search();
+    expect(a.nav).toHaveBeenCalledWith(['/search', 'YUL', 'SEZ'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
+  });
+
+  it('Seychelles keeps Reach when no partner file is available', async () => {
+    const a = await setup();
+    await a.choose('to', 'sez');
+    await a.setDate('[data-dep]', '2026-12-14');
+    await a.setDate('[data-ret]', '');
+    await a.search();
+    expect(a.nav.mock.calls[0][0][0]).toBe('/reach');
   });
 
   it('says what is wrong with the dates', async () => {

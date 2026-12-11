@@ -3,7 +3,8 @@ import { resetScheduleSource, setScheduleSource } from '../data/schedule-index';
 import { SEVILLE_META, SEVILLE_PLACE, SEVILLE_ROUTES } from '../trips/testing/seville-fixture';
 import type { ConnectOptions } from '../utils/connections';
 import { utcToLocal } from '../utils/time';
-import { ReachQuery, gatewaysNear, homeOptionsByAirport, reachGateways } from './reach';
+import { ReachQuery, gatewaysNear, homeOptionsByAirport, partnerReach, reachGateways } from './reach';
+import type { PartnerRow } from '../planner/partners';
 import { placeFromDestination } from './place';
 
 const CONNECT: ConnectOptions = Object.freeze({ minConnect: 60 });
@@ -130,5 +131,31 @@ describe('homeOptionsByAirport', () => {
     ]);
     const lis = r.find(x => x.code === 'LIS')!;
     expect(lis.days[1].flights.map(f => f.flightNumber)).toEqual(['AC813', 'AC811']);
+  });
+});
+
+describe('partnerReach (Seychelles)', () => {
+  const EK: PartnerRow = {
+    carrier: 'EK', carrierName: 'Emirates', alliance: 'none', no: 'EK705', from: 'DXB', to: 'SEZ', days: '123456', dep: '02:40', arr: '07:05', arrDay: 0,
+    source: { name: 'FlightStats', url: 'https://www.flightstats.com/v2/flight-tracker/EK/705' }, checked: '2026-12-10', confidence: 'medium',
+  };
+  const victoria = { lat: -4.62, lng: 55.45 };
+
+  it('names the airport, the Air Canada gateway and the airline', () => {
+    expect(partnerReach(victoria, '2026-12-14', [EK])).toEqual([{
+      code: 'SEZ', km: expect.any(Number), gateway: 'DXB', gatewayCity: 'Dubai', carrier: 'EK', carrierName: 'Emirates', source: EK.source, checked: '2026-12-10',
+    }]);
+    expect(partnerReach(victoria, '2026-12-14', [EK])[0].km).toBeLessThan(15);
+  });
+
+  it('one card per gateway and airline, and only within 150 km', () => {
+    const lh: PartnerRow = { ...EK, carrier: 'QR', carrierName: 'Qatar Airways', no: 'QR1', from: 'DOH' };
+    expect(partnerReach(victoria, '2026-12-14', [EK, { ...EK, no: 'EK707' }, lh]).map(c => c.carrier)).toEqual(['EK', 'QR']);
+    expect(partnerReach({ lat: 45.5, lng: -73.6 }, '2026-12-14', [EK])).toEqual([]);
+  });
+
+  it('is empty outside the 90 days a row applies', () => {
+    expect(partnerReach(victoria, '2026-12-09', [EK])).toEqual([]);
+    expect(partnerReach(victoria, '2027-03-11', [EK])).toEqual([]);
   });
 });

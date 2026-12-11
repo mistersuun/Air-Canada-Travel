@@ -6,6 +6,8 @@ import { resetScheduleSource, setScheduleSource } from '../../data/schedule-inde
 import { CITIES_FETCH } from '../../places/city-index.service';
 import { GROUND_FETCH } from '../../places/ground-timetable.service';
 import { reachGateways } from '../../places/reach';
+import { installPartners, type PartnerRow } from '../../planner/partners';
+import { PARTNERS_FETCH } from '../../planner/partners.service';
 import { FIXTURE_CITIES_FILE } from '../../places/testing/cities-fixture';
 import { FIXTURE_GROUND_FILE } from '../../places/testing/ground-fixture';
 import { decodeGround, setGroundTimetables } from '../../places/timetable';
@@ -31,8 +33,15 @@ const reach = (over = {}) => reachGateways({
   place: SEVILLE_PLACE, hub: 'YUL', dateKey: '2026-10-08', includeOtherHubs: false, sort: 'onward', connect: CONNECT, ...over,
 });
 
+/** Emirates into Seychelles: the one place in cities fixture with no Air Canada airport within 900 km. */
+const EK705: PartnerRow = {
+  carrier: 'EK', carrierName: 'Emirates', alliance: 'none', no: 'EK705', from: 'DXB', to: 'SEZ', days: '123456', dep: '02:40', arr: '07:05', arrDay: 0,
+  source: { name: 'FlightStats', url: 'https://www.flightstats.com/v2/flight-tracker/EK/705' }, checked: '2026-10-01', confidence: 'medium',
+};
+
 beforeEach(() => setScheduleSource(SEVILLE_ROUTES, SEVILLE_META));
 afterEach(() => {
+  installPartners(null);
   resetScheduleSource();
   setGroundTimetables(null);
 });
@@ -139,6 +148,8 @@ describe('reach model', () => {
   });
 });
 
+let partnerRows: PartnerRow[] = [];
+
 function configure(store = new MemoryStorage(), ground: unknown = null) {
   TestBed.configureTestingModule({
     providers: [
@@ -153,6 +164,7 @@ function configure(store = new MemoryStorage(), ground: unknown = null) {
       { provide: PREFS_STORAGE, useValue: new MemoryStorage() },
       { provide: CITIES_FETCH, useValue: async () => FIXTURE_CITIES_FILE },
       { provide: GROUND_FETCH, useValue: async () => structuredClone(ground) },
+      { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: partnerRows }) },
     ],
   });
 }
@@ -166,6 +178,53 @@ async function settle(h: RouterTestingHarness) {
 }
 
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ');
+
+describe('ReachPage partner flights', () => {
+  it('offers the partner routing when no Air Canada airport is near but a partner flies in', async () => {
+    partnerRows = [EK705];
+    configure();
+    const h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-241131?dep=2026-10-08&home=2026-10-13T22:00&hub=YUL');
+    await settle(h);
+    const el = h.routeNativeElement!;
+    const card = el.querySelector('[data-partner-reach]')!;
+    expect(card).not.toBeNull();
+    expect(text(card)).toContain('Partner flights reach Victoria (SEZ) from Dubai (Emirates)');
+    expect(text(card)).toContain('Times listed by FlightStats, checked Oct 1, 2026');
+    const go = card.querySelector<HTMLAnchorElement>('[data-partner-go]')!;
+    expect(text(go)).toBe('See routings from YUL');
+    expect(go.getAttribute('href')).toMatch(/^\/search\/YUL\/SEZ\?.*dep=2026-10-08/);
+    // The usual "nothing near" card is still there.
+    expect(text(el)).toContain('No AC airport found near Victoria');
+  });
+
+  it('shows nothing extra when the file has no flight in range, or its times are older than 90 days', async () => {
+    partnerRows = [{ ...EK705, to: 'MRU' }];
+    configure();
+    let h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-241131?dep=2026-10-08&home=2026-10-13T22:00&hub=YUL');
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('[data-partner-reach]')).toBeNull();
+    TestBed.resetTestingModule();
+    installPartners(null);
+    partnerRows = [{ ...EK705, checked: '2026-06-01' }];
+    configure();
+    h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-241131?dep=2026-10-08&home=2026-10-13T22:00&hub=YUL');
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('[data-partner-reach]')).toBeNull();
+    expect(text(h.routeNativeElement!)).toContain('No AC airport found near Victoria');
+  });
+
+  it('leaves Seville as it was (an Air Canada gateway is in range)', async () => {
+    partnerRows = [EK705];
+    configure();
+    const h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-2510911?dep=2026-10-08&home=2026-10-13T22:00');
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('[data-partner-reach]')).toBeNull();
+  });
+});
 
 describe('ReachPage', () => {
   it('opens a destination page for a city Air Canada flies to, but never links a hub (/to/<hub> goes back to Explore)', async () => {

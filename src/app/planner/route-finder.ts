@@ -14,6 +14,7 @@
 import { DESTINATIONS, HUBS } from '../data/destinations';
 import { getDestinationCodes, getOriginCodes, scheduleVersion } from '../data/schedule-index';
 import { EXTRA_AIRPORTS, isHub } from '../utils/airports';
+import { installedPartners, partnerLegs, partnersVersion, type PartnerInfo } from './partners';
 import {
   DEFAULT_MAX_LAYOVER, DEFAULT_MIN_CONNECT, HUB_FLIGHTS, Itinerary, OVERNIGHT_MAX_LAYOVER, estimatesAllowed, segmentFlights,
 } from '../utils/connections';
@@ -31,6 +32,8 @@ export interface RouteLeg extends FlightInstance {
   /** Two-character airline code ('AC', 'LH'). */
   carrier: string;
   kind: LegKind;
+  /** Partner legs only: who lists the time and when it was checked (partners.json). */
+  partner?: PartnerInfo;
 }
 
 /** The legs a search may use. */
@@ -142,7 +145,10 @@ const POS = new Map<string, LatLng & { canada: boolean }>([
 
 /** Position of a hub or destination; null when unknown (no detour pruning then). */
 export function airportPos(code: string): LatLng | null {
-  return POS.get(code) ?? null;
+  const p = POS.get(code);
+  if (p) return p;
+  const e = EXTRA_AIRPORTS[code];
+  return e?.lat !== undefined && e.lng !== undefined ? { lat: e.lat, lng: e.lng } : null;
 }
 
 /** True for an airport in Canada (hubs, Canadian destinations, extra airports listed in Canada). */
@@ -175,6 +181,11 @@ export const DEFAULT_MAX_DETOUR = 2.0;
 export const DETOUR_SLACK_KM = 500;
 /** After the first flight, a leg may end at most this much farther from the goal (great circle). */
 export const DEFAULT_BACKTRACK_KM = 250;
+/**
+ * Longest wait before a partner flight. Partner airlines fly once a day into these places (EK705 leaves Dubai at
+ * 02:40), so the layover cap is lifted to a day, overnight included, when the next flight is a partner flight.
+ */
+export const PARTNER_MAX_LAYOVER = 24 * 60;
 /** Longest itinerary from first departure to last arrival. */
 export const DEFAULT_MAX_TOTAL_MIN = 48 * 60;
 
@@ -502,7 +513,7 @@ export function searchRoutes(q: RouteQuery, net: LegNetwork, opts: RouteOptions 
       if (o.avoid.has(at) || (o.via.size && !o.via.has(at))) continue;
       const deps = net.departures(at);
       const start = l.leg.arrUtc + minMct * MINUTE_MS;
-      const end = l.leg.arrUtc + maxLay * MINUTE_MS;
+      const end = l.leg.arrUtc + Math.max(maxLay, PARTNER_MAX_LAYOVER) * MINUTE_MS;
       for (let i = lowerBound(deps, start); i < deps.length && deps[i].depUtc <= end; i++) {
         const b = deps[i];
         scanned++;
@@ -513,7 +524,9 @@ export function searchRoutes(q: RouteQuery, net: LegNetwork, opts: RouteOptions 
         const lay = (b.depUtc - l.leg.arrUtc) / MINUTE_MS;
         if (lay < minConnectFor(l.leg, b, { minConnect: o.flat ?? undefined })) continue;
         const overnight = isOvernight(l.leg, b);
-        if (overnight ? !o.allowOvernight || lay > maxLay : lay > o.maxLayover) continue;
+        if (b.kind === 'partner') {
+          if (lay > Math.max(maxLay, PARTNER_MAX_LAYOVER)) continue;
+        } else if (overnight ? !o.allowOvernight || lay > maxLay : lay > o.maxLayover) continue;
         if (b.arrUtc - l.dep > o.maxTotalMin * MINUTE_MS) continue;
         if (o.noForeignStopover && !isCanadian(at) && isCanadian(l.leg.origin) && isCanadian(b.dest)) continue;
         const left = toGoal(b.dest);
@@ -561,23 +574,27 @@ function extraLegsBuyNothing(x: RouteItinerary, y: RouteItinerary): boolean {
 const NET_MAX = 16;
 const MEMO_MAX = 500;
 let memoVersion = -1;
+let memoPartners = -1;
 const nets = new Map<string, LegNetwork>();
 const memo = new Map<string, readonly RouteItinerary[]>();
 
 function invalidate(): void {
-  if (memoVersion !== scheduleVersion()) {
+  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion()) {
     nets.clear();
     memo.clear();
     memoVersion = scheduleVersion();
+    memoPartners = partnersVersion();
   }
 }
 
-/** The schedule network for a departure day, cached per (scheduleVersion, day). */
+/** The schedule network (plus the installed partner legs, partners.json) for a departure day, cached per (scheduleVersion, partnersVersion, day). */
 export function networkFor(dateKey: string): LegNetwork {
   invalidate();
   let n = nets.get(dateKey);
   if (!n) {
     n = scheduleNetwork(dateKey);
+    const partners = installedPartners();
+    if (partners.length) n = mergeNetworks(n, listNetwork(partnerLegs(partners, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
     nets.set(dateKey, n);
     if (nets.size > NET_MAX) nets.delete(nets.keys().next().value!);
   }

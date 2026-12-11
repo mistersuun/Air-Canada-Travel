@@ -45,7 +45,7 @@ listing flights out of and back into that hub. Consequences:
 | destination → hub (LIS→YVR) | LIS→YUL/YYZ then a domestic leg |
 | destination → destination (CUN→LHR) | via a hub: CUN→YYZ→LHR (2–3 legs) |
 | non-hub Canadian origin (YLW, YYJ, YQM) | **nothing**: no published flights from it. Home searches it from the nearest hub, with a line saying so; /search/YLW/… says so and offers the nearest hub |
-| airport Air Canada does not fly to (SEZ) | **nothing** until wave 3 partner legs (Home keeps sending these to Reach) |
+| airport Air Canada does not fly to (SEZ) | AC to a gateway + one partner flight when partners.json has one that day (section 3); else nothing (Home keeps Reach) |
 
 So the multi-leg engine mostly adds: hub ↔ hub, foreign → hub and
 foreign → foreign via a hub, and 3-leg trips (e.g. a domestic positioning leg
@@ -151,10 +151,80 @@ collapse: 'best', pruneExtraLegs: false }` the two-leg results equal
 `findItineraries` itself is unchanged: the /plan, flight and destination
 pages keep their behaviour in wave 2.
 
-## 3. Wave 3 hook
+## 3. Partner flights (wave 3)
 
-Partner legs arrive as a `listNetwork` of `RouteLeg`s with `kind: 'partner'`
-and their `carrier`, merged with `scheduleNetwork`. Nothing else in the
-engine changes; the page's "Fewest partner flights" sort appears as soon as a
-result has a partner leg, and Home routes a non-Air Canada To to `/search`
-once the engine finds an itinerary to it.
+Places Air Canada does not fly to (Seychelles SEZ, Mauritius MRU, Bali DPS,
+Kathmandu KTM, Marrakesh RAK, Cape Town CPT, Nairobi NBO, Colombo CMB,
+Zanzibar ZNZ, Malé MLE) get routings of the form **Air Canada to a gateway +
+one flight of another airline**. Facts only: the airline, flight number and
+times, who lists them and when they were checked. No prices, no odds.
+
+### `public/data/partners.json` (hand-kept)
+
+```json
+{ "v": 1, "rows": [{
+  "carrier": "EK", "carrierName": "Emirates", "alliance": "none",
+  "no": "EK705", "from": "DXB", "to": "SEZ",
+  "days": "123456", "dep": "02:40", "arr": "07:05", "arrDay": 0,
+  "aircraft": "Boeing 777-300ER", "codeshares": ["AC7618"],
+  "source": { "name": "FlightStats", "url": "https://www.flightstats.com/v2/flight-tracker/EK/705" },
+  "checked": "2026-12-10", "confidence": "medium"
+}] }
+```
+
+| Field | Meaning |
+|---|---|
+| `carrier`, `carrierName`, `no` | IATA code, name for the page, flight number (starts with the carrier) |
+| `alliance` | `none`, `star`, `skyteam` or `oneworld` (the page shows a chip for the three alliances) |
+| `from` | the gateway: an airport **Air Canada flies to** (a spec fails otherwise) |
+| `to` | the place Air Canada does not fly to |
+| `days` | ISO weekdays it operates, Mon = 1 … Sun = 7. Only **confirmed** days are listed: the research saw Mon-Sat and could not confirm Sunday |
+| `dep`, `arr`, `arrDay` | `HH:MM` local at each airport; `arrDay` = local arrival date minus departure date |
+| `codeshares` | other numbers it is sold under ("Also sold as AC7618") |
+| `source` | who lists the time (`name`, https `url`), `checked` the day it was looked up, `confidence` low / medium / high |
+
+Time zones come from the app's airport data (`utils/airports`; the partner
+airports are in `EXTRA_AIRPORTS` with a zone and a position).
+
+**Validity.** A row applies to dates from `checked` to `checked + 90 days`
+(`PARTNER_VALID_DAYS`), never outside; after that there are no partner legs
+and nothing on the page pretends otherwise. The results say "Times listed by
+FlightStats, checked Dec 10, 2026 · check with Emirates before you go".
+`partners.spec.ts` validates the file (schema, IATA codes in airports.json,
+`HH:MM`, days, https source, AC-served gateway, no duplicates) and **warns**
+(does not fail) when a row is older than 90 days: re-check the times and bump
+`checked`.
+
+### In the engine
+
+`planner/partners.ts` decodes the file and builds `kind: 'partner'` legs for
+the local dates D−1 … D+3 of a search; `networkFor` merges them with
+`mergeNetworks` **only once the file is installed**, and `PartnersService`
+installs it lazily (the results page, Reach, Home once a To that Air Canada
+does not fly to is picked; a lazy service-worker group). /plan and the flight
+and destination pages use `findItineraries`, never this network.
+
+- Minimum connection involving a partner leg: max(Settings, 90).
+- **Layover before a partner flight: up to 24 h, overnight included**, even
+  with overnight connections off or a 360-minute maximum in Settings. Partner
+  airlines fly these routes once a day (EK705 leaves Dubai at 02:40; AC arrives
+  the evening before), so the normal 6 h / 14 h caps would drop every real
+  routing. Every other connection keeps the Settings caps.
+- The partner sort ("Fewest partner flights") is offered when a result has a
+  partner leg; the footer says partner flights are on another airline's
+  staff-travel terms (separate listing and booking).
+
+### Where it shows
+
+- **/search**: partner legs with carrier, flight number, a "Partner" badge, an
+  alliance chip, the codeshare line, and the source line with a link to the
+  source.
+- **Home**: a To that Air Canada does not fly to goes to /search/{from}/{to}
+  when the engine finds an itinerary that day (any of the next 14 days without
+  dates), else to Reach.
+- **Reach**: with no Air Canada gateway within 900 km but a partner flight into
+  an airport within 150 km of the place, a card "Partner flights reach Victoria
+  (SEZ) from Dubai (Emirates)" with a button to the results.
+
+Direction: the rows are **into** the places Air Canada does not fly to. A way
+home (/search/SEZ/YUL) has no partner legs yet.

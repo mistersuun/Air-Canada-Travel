@@ -1,0 +1,376 @@
+{
+ "v": 1,
+ "rows": [
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK705",
+   "from": "DXB",
+   "to": "SEZ",
+   "days": "123456",
+   "dep": "02:40",
+   "arr": "07:05",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "codeshares": [
+    "AC7618"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/705"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK701",
+   "from": "DXB",
+   "to": "MRU",
+   "days": "123456",
+   "dep": "02:25",
+   "arr": "09:10",
+   "arrDay": 0,
+   "aircraft": "Airbus A380-800",
+   "codeshares": [
+    "AC7596",
+    "MK911"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/701"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "MK",
+   "carrierName": "Air Mauritius",
+   "alliance": "none",
+   "no": "MK015",
+   "from": "CDG",
+   "to": "MRU",
+   "days": "123456",
+   "dep": "16:20",
+   "arr": "06:35",
+   "arrDay": 1,
+   "aircraft": "Airbus A350-900",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/MK/15"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "AF",
+   "carrierName": "Air France",
+   "alliance": "skyteam",
+   "no": "AF470",
+   "from": "CDG",
+   "to": "MRU",
+   "days": "123456",
+   "dep": "18:10",
+   "arr": "08:30",
+   "arrDay": 1,
+   "aircraft": "Airbus A350-900",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/MK/933"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK652",
+   "from": "DXB",
+   "to": "MLE",
+   "days": "123456",
+   "dep": "09:40",
+   "arr": "14:55",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/652"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK2052",
+   "from": "DXB",
+   "to": "ZNZ",
+   "days": "123456",
+   "dep": "02:30",
+   "arr": "07:00",
+   "arrDay": 0,
+   "aircraft": "Boeing 737 MAX 8",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/2052"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK368",
+   "from": "DXB",
+   "to": "DPS",
+   "days": "123456",
+   "dep": "03:10",
+   "arr": "16:30",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/368"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "TG",
+   "carrierName": "Thai Airways",
+   "alliance": "star",
+   "no": "TG431",
+   "from": "BKK",
+   "to": "DPS",
+   "days": "123456",
+   "dep": "08:50",
+   "arr": "14:15",
+   "arrDay": 0,
+   "aircraft": "Airbus A330-300",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/TG/431"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "SQ",
+   "carrierName": "Singapore Airlines",
+   "alliance": "star",
+   "no": "SQ946",
+   "from": "SIN",
+   "to": "DPS",
+   "days": "123456",
+   "dep": "17:40",
+   "arr": "20:40",
+   "arrDay": 0,
+   "aircraft": "Boeing 737 MAX 8",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/SQ/946"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "AI",
+   "carrierName": "Air India",
+   "alliance": "star",
+   "no": "AI213",
+   "from": "DEL",
+   "to": "KTM",
+   "days": "123456",
+   "dep": "06:50",
+   "arr": "09:05",
+   "arrDay": 0,
+   "aircraft": "Airbus A320neo",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/AI/213"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "TG",
+   "carrierName": "Thai Airways",
+   "alliance": "star",
+   "no": "TG319",
+   "from": "BKK",
+   "to": "KTM",
+   "days": "123456",
+   "dep": "10:15",
+   "arr": "12:25",
+   "arrDay": 0,
+   "aircraft": "Airbus A330-300",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/TG/319"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "AF",
+   "carrierName": "Air France",
+   "alliance": "skyteam",
+   "no": "AF1776",
+   "from": "CDG",
+   "to": "RAK",
+   "days": "123456",
+   "dep": "18:50",
+   "arr": "21:15",
+   "arrDay": 0,
+   "aircraft": "Airbus A320",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/AF/1776"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "LH",
+   "carrierName": "Lufthansa",
+   "alliance": "star",
+   "no": "LH576",
+   "from": "FRA",
+   "to": "CPT",
+   "days": "123456",
+   "dep": "22:15",
+   "arr": "10:35",
+   "arrDay": 1,
+   "aircraft": "Boeing 787-9",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/LH/576"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK772",
+   "from": "DXB",
+   "to": "CPT",
+   "days": "123456",
+   "dep": "03:50",
+   "arr": "11:35",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/772"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "LH",
+   "carrierName": "Lufthansa",
+   "alliance": "star",
+   "no": "LH590",
+   "from": "FRA",
+   "to": "NBO",
+   "days": "123456",
+   "dep": "11:40",
+   "arr": "22:10",
+   "arrDay": 0,
+   "aircraft": "Airbus A340-300",
+   "codeshares": [
+    "AC9610"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/LH/590"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "BA",
+   "carrierName": "British Airways",
+   "alliance": "oneworld",
+   "no": "BA65",
+   "from": "LHR",
+   "to": "NBO",
+   "days": "123456",
+   "dep": "09:40",
+   "arr": "21:35",
+   "arrDay": 0,
+   "aircraft": "Boeing 787-10",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/BA/65"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK719",
+   "from": "DXB",
+   "to": "NBO",
+   "days": "123456",
+   "dep": "10:30",
+   "arr": "14:40",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/719"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "EK",
+   "carrierName": "Emirates",
+   "alliance": "none",
+   "no": "EK650",
+   "from": "DXB",
+   "to": "CMB",
+   "days": "123456",
+   "dep": "02:30",
+   "arr": "08:20",
+   "arrDay": 0,
+   "aircraft": "Boeing 777-300ER",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/EK/650"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "SQ",
+   "carrierName": "Singapore Airlines",
+   "alliance": "star",
+   "no": "SQ468",
+   "from": "SIN",
+   "to": "CMB",
+   "days": "123456",
+   "dep": "22:10",
+   "arr": "23:30",
+   "arrDay": 0,
+   "aircraft": "Boeing 787-10",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/SQ/468"
+   },
+   "checked": "2026-12-10",
+   "confidence": "medium"
+  }
+ ]
+}

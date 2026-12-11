@@ -69,19 +69,22 @@ describe('minimum connection table', () => {
   const partner = leg('YYZ', 'FRA', '18:00', 480, 'LH471', 'partner');
   const other = leg('YYZ', 'YVR', '11:00', 300, 'WS701');
 
-  it('is 60 domestic, 90 international, 90 partner or interline, plus the standby buffer', () => {
+  it('is 60 domestic, 90 international, 90 partner or interline', () => {
     expect(minConnectFor(dom1, dom2)).toBe(MIN_CONNECT.domestic);
     expect(MIN_CONNECT.domestic).toBe(60);
     expect(minConnectFor(dom1, intl)).toBe(90);
     expect(minConnectFor(dom1, partner)).toBe(90);
     expect(minConnectFor(dom1, other)).toBe(90);
-    expect(minConnectFor(dom1, dom2, { standbyBuffer: 30 })).toBe(90);
-    expect(minConnectFor(dom1, intl, { standbyBuffer: 15 })).toBe(105);
   });
 
-  it('takes a flat minimum when given (the findItineraries mode)', () => {
-    expect(minConnectFor(dom1, intl, { minConnect: 45 })).toBe(45);
-    expect(minConnectFor(dom1, intl, { minConnect: 45, standbyBuffer: 10 })).toBe(55);
+  it('takes the Settings minimum flat between Air Canada flights, and max(setting, 90) with a partner or another carrier', () => {
+    for (const m of [45, 60, 90, 120]) {
+      expect(minConnectFor(dom1, dom2, { minConnect: m })).toBe(m);
+      expect(minConnectFor(dom1, intl, { minConnect: m })).toBe(m);
+      expect(minConnectFor(dom1, partner, { minConnect: m })).toBe(Math.max(m, 90));
+      expect(minConnectFor(partner, dom2, { minConnect: m })).toBe(Math.max(m, 90));
+      expect(minConnectFor(dom1, other, { minConnect: m })).toBe(Math.max(m, 90));
+    }
   });
 
   it('applies to searches: 89 minutes is too short before an international flight, 60 is fine domestic', () => {
@@ -90,7 +93,8 @@ describe('minimum connection table', () => {
     expect(keys(search('YUL', 'LHR', legs))).toEqual(['AC400+AC850']);
     const dom = [leg('YUL', 'YYZ', '08:00', 80, 'AC400'), leg('YYZ', 'YWG', '10:20', 150, 'AC261'), leg('YYZ', 'YWG', '10:19', 150, 'AC259')];
     expect(keys(search('YUL', 'YWG', dom))).toEqual(['AC400+AC261']);
-    expect(keys(search('YUL', 'YWG', dom, { standbyBuffer: 1 }))).toEqual([]);
+    expect(keys(search('YUL', 'YWG', dom, { minConnect: 61 }))).toEqual([]);
+    expect(keys(search('YUL', 'YWG', dom, { minConnect: 45 })).sort()).toEqual(['AC400+AC259', 'AC400+AC261']);
   });
 });
 
@@ -217,8 +221,10 @@ describe('searchRoutes', () => {
       leg('YYZ', 'YVR', '15:00', 300, 'AC5'),
     ];
     const its = search('YQB', 'YVR', legs);
-    // Both final flights listed; for AC4 both the 2-leg (earlier start) and the 3-leg (later start).
-    expect(keys(its).sort()).toEqual(['AC1+AC4', 'AC1+AC5', 'AC2+AC3+AC4', 'AC2+AC3+AC5'].sort());
+    // Both final flights listed; the engine finds the 2-leg (earlier start) and the 3-leg (later start) for each.
+    expect(keys(search('YQB', 'YVR', legs, { pruneExtraLegs: false })).sort()).toEqual(['AC1+AC4', 'AC1+AC5', 'AC2+AC3+AC4', 'AC2+AC3+AC5'].sort());
+    // The 3-leg leaves later and lands at the same time: the shorter one that leaves no later wins.
+    expect(keys(its).sort()).toEqual(['AC1+AC4', 'AC1+AC5']);
     // A 3-leg that leaves no later than a 2-leg reaching the same flight is dropped.
     const worse = [...legs.slice(0, 1), leg('YQB', 'YUL', '06:00', 50, 'AC2'), leg('YUL', 'YYZ', '08:00', 80, 'AC3'), legs[3]];
     expect(keys(search('YQB', 'YVR', worse))).toEqual(['AC1+AC4']);
@@ -227,13 +233,14 @@ describe('searchRoutes', () => {
     expect(keys(search('YQB', 'YVR', legs, { collapse: 'best' })).sort()).toEqual(['AC2+AC3+AC4', 'AC2+AC3+AC5']);
   });
 
-  it('drops a longer itinerary that buys nothing over a shorter one (pruneExtraLegs)', () => {
+  it('drops a longer itinerary only when a shorter one departs no later and arrives no later (pruneExtraLegs)', () => {
     const legs = [
       leg('YUL', 'YVR', '09:00', 330, 'AC303'), // nonstop: leaves 09:00, lands 11:30 PT
-      leg('YUL', 'YOW', '07:30', 40, 'AC1'), leg('YOW', 'YVR', '09:30', 330, 'AC2'), // leaves earlier, lands later
+      leg('YUL', 'YOW', '07:30', 40, 'AC1'), leg('YOW', 'YVR', '09:30', 330, 'AC2'), // leaves earlier, lands later: a standby fallback, kept
+      leg('YUL', 'YOW', '10:30', 40, 'AC5'), leg('YOW', 'YVR', '12:30', 330, 'AC6'), // leaves later and lands later: buys nothing, dropped
     ];
-    expect(keys(search('YUL', 'YVR', legs))).toEqual(['AC303']);
-    expect(keys(search('YUL', 'YVR', legs, { pruneExtraLegs: false })).sort()).toEqual(['AC1+AC2', 'AC303']);
+    expect(keys(search('YUL', 'YVR', legs)).sort()).toEqual(['AC1+AC2', 'AC303']);
+    expect(keys(search('YUL', 'YVR', legs, { pruneExtraLegs: false })).sort()).toEqual(['AC1+AC2', 'AC303', 'AC5+AC6']);
   });
 
   it('keeps partner options that save a flight, and counts them', () => {

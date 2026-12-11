@@ -99,6 +99,8 @@ export class DayCountStripComponent {
   readonly variant = input<'out' | 'home' | 'routes'>('out');
   /** The listbox's accessible name ('Flights out on Friday, November 20'). */
   readonly label = input<string>('');
+  /** The current year ('2026'): a month label of another year carries its year. */
+  readonly year = input<string | null>(null);
 
   /** A day key; not emitted while loading. */
   readonly pick = output<string>();
@@ -113,7 +115,9 @@ export class DayCountStripComponent {
     // The first day and the first of each month carry the month ('Tue, Jun 1'), so a strip never reads ambiguously.
     return this.days().map((c, i, all) => {
       const cell = this.variant() === 'routes' ? routeCellOf(c) : cellOf(c, home);
-      return i === 0 || c.key.slice(0, 7) !== all[i - 1].key.slice(0, 7) ? { ...cell, day: shortDay(c.key) } : cell;
+      if (i !== 0 && c.key.slice(0, 7) === all[i - 1].key.slice(0, 7)) return cell;
+      const y = this.year();
+      return { ...cell, day: y && c.key.slice(0, 4) !== y ? formatKey(c.key, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : shortDay(c.key) };
     });
   });
 

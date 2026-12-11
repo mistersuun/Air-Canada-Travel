@@ -5,6 +5,7 @@
  * (English and French), and the routing decision of the Search button. Pure.
  */
 import { DESTINATIONS, HUBS } from '../data/destinations';
+import { getDestinationCodes } from '../data/schedule-index';
 import { locale } from '../i18n/locale';
 import { hubDisplayName } from '../ui/format';
 import { findDestination, isHub } from '../utils/airports';
@@ -315,6 +316,11 @@ export interface SearchInput {
    * instead of Reach (partner legs, wave 3). Absent: never.
    */
   routable?: (from: string, to: string, dep: string | null) => boolean;
+  /**
+   * True when Air Canada's schedules have flights out of the airport (default: the installed schedules).
+   * A From that is not a hub and has none is searched from the nearest hub.
+   */
+  flies?: (code: string) => boolean;
 }
 
 /** The hub the trip starts from, and whether it was chosen for the traveller. */
@@ -327,12 +333,16 @@ export interface Origin {
 export type SearchDecision =
   | { kind: 'same' }
   | { kind: 'unknown' }
+  /** A From with no schedules whose nearest hub is To. */
+  | { kind: 'sameHub'; origin: Origin }
   /** From a hub to a destination Air Canada flies to: /plan/:to (dates) or /to/:to (none). */
   | { kind: 'plan'; to: string; origin: Origin; dep: string | null; ret: string | null }
   /** Any other From / To the route finder serves (a hub as To, a From that is not a hub): /search/:from/:to. */
-  | { kind: 'routes'; from: string; to: string; dep: string | null; ret: string | null }
+  | { kind: 'routes'; from: string; to: string; dep: string | null; ret: string | null; fromCode?: string }
   /** Not an airport the route finder reaches: the Reach page of the place it serves, from the (nearest) hub. */
   | { kind: 'reach'; to: string; origin: Origin; dep: string | null; ret: string | null };
+
+const defaultFlies = (code: string) => getDestinationCodes(code).length > 0;
 
 /** Origin hub for a From airport: itself when it is a hub, else the nearest hub. */
 export function originFor(from: string, pos: SearchInput['pos']): Origin | null {
@@ -345,9 +355,10 @@ export function originFor(from: string, pos: SearchInput['pos']): Origin | null 
  * What Search does (docs/route-finder.md):
  * - From a hub to a destination Air Canada flies to: the round trip planner
  *   (or the destination page without dates), as before.
- * - A hub as To, or a From that is not a hub, with a To Air Canada flies to:
- *   the multi-leg results page (/search), which also explains an origin with
- *   no published flights.
+ * - A hub as To, or a From that is not a hub that has schedules, with a To
+ *   Air Canada flies to: the multi-leg results page (/search).
+ * - A From that is not a hub and has no schedules in the data (YLW): from the
+ *   nearest hub, as before wave 2, and a line says so.
  * - Any other To: the results page when the route finder reaches it
  *   (`routable`, partner legs from wave 3), else Reach from the From hub (a
  *   From that is not a hub is replaced by the nearest one, and a line says so).
@@ -358,6 +369,15 @@ export function decideSearch(i: SearchInput): SearchDecision {
   const dep = i.dep || null;
   const ret = dep && i.ret && i.ret > dep ? i.ret : null;
   const acTo = isHub(i.to) || !!findDestination(i.to);
+  // An origin with no schedules at all (YLW, SEZ): nothing to list from it, so search from the nearest hub, and say so.
+  if (!isHub(i.from) && !(i.flies ?? defaultFlies)(i.from)) {
+    const o = originFor(i.from, i.pos);
+    if (!o) return { kind: 'unknown' };
+    if (o.hub === i.to) return { kind: 'sameHub', origin: o };
+    if (findDestination(i.to)) return { kind: 'plan', to: i.to, origin: o, dep, ret };
+    if (isHub(i.to)) return { kind: 'routes', from: o.hub, to: i.to, dep, ret, fromCode: i.from };
+    return { kind: 'reach', to: i.to, origin: o, dep, ret };
+  }
   if (isHub(i.from) && findDestination(i.to)) return { kind: 'plan', to: i.to, origin: { hub: i.from, fromCode: null }, dep, ret };
   if (acTo || i.routable?.(i.from, i.to, dep)) return { kind: 'routes', from: i.from, to: i.to, dep, ret };
   const origin = originFor(i.from, i.pos);

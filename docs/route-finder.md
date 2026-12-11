@@ -44,7 +44,7 @@ listing flights out of and back into that hub. Consequences:
 | hub → hub (YUL→YVR, YHZ→YYC) | nonstop + 1–2 domestic connections |
 | destination → hub (LIS→YVR) | LIS→YUL/YYZ then a domestic leg |
 | destination → destination (CUN→LHR) | via a hub: CUN→YYZ→LHR (2–3 legs) |
-| non-hub Canadian origin (YLW, YYJ, YQM) | **nothing**: no published flights from it (the page says so and offers the nearest hub) |
+| non-hub Canadian origin (YLW, YYJ, YQM) | **nothing**: no published flights from it. Home searches it from the nearest hub, with a line saying so; /search/YLW/… says so and offers the nearest hub |
 | airport Air Canada does not fly to (SEZ) | **nothing** until wave 3 partner legs (Home keeps sending these to Reach) |
 
 So the multi-leg engine mostly adds: hub ↔ hub, foreign → hub and
@@ -87,13 +87,22 @@ Expanding a label scans the departures from its airport inside
 `[arrival + min connect, arrival + max layover]` (binary search on the
 time-sorted list). Prunes:
 
-- **Minimum connection** (`MIN_CONNECT`): 60 min same carrier, domestic both
-  legs; 90 min when either leg is international, or a partner / interline
-  change; plus an optional standby buffer (the page uses the Settings minimum
-  − 60). A flat `minConnect` overrides the table (the regression mode).
+- **Minimum connection:** the Settings value (45 / 60 / 90 / 120, the same as
+  /plan and the flight pages) is used flat between Air Canada flights, domestic
+  or international. Any connection involving a partner leg or a change of
+  carrier (interline: re-check, new standby list) uses max(Settings, 90). The
+  page's footer states both numbers. Without a Settings value the engine falls
+  back to the `MIN_CONNECT` table (60 domestic, 90 international or partner).
 - **Maximum layover:** 360 min (Settings); a layover that crosses midnight
   locally is allowed only with `allowOvernight`, up to 14 h.
 - **Never revisit** an airport; **never chain two estimated legs**.
+- **Backtrack (250 km):** after the first flight, a leg may end at most 250 km
+  farther from the goal (great circle) than the airport it leaves. This keeps
+  YUL→YVR from going out to YYZ and back over Montréal, and AKL→HNL from
+  detouring through unrelated hubs.
+- **Foreign stop:** no connection abroad between two Canadian airports
+  (YTZ→LGA→YYZ, YUL→MEX→YVR): a hub-to-hub trip with a foreign stop means a
+  second customs check. Foreign origins and destinations are not affected.
 - **Detour:** distance flown so far + great circle to the goal ≤
   `maxDetour` (2.0) × direct distance + 500 km (the slack keeps short trips,
   YTZ→YQB via YUL, from being cut). Airports with no known position are not
@@ -108,15 +117,28 @@ time-sorted list). Prunes:
 One result per **final flight** into the goal (every reachable final flight
 stays listed: standby backups), with the Pareto prefixes for it (or the single
 latest-departing one in `collapse: 'best'` mode). Then an extra flight must
-buy something: an itinerary is dropped when another has **fewer legs** and is
-no worse on departure, arrival, partner and estimated legs. Each itinerary
-carries legs, layovers, elapsed / flying / layover minutes, per-layover
-overnight flags, and counts by kind.
+buy something: an itinerary is dropped only when another has **fewer legs**,
+**departs no later**, **arrives no later** and is no worse on partner and
+estimated legs. A connection that leaves earlier than every shorter itinerary
+stays: it is a real standby fallback (a missed first flight, a full cabin).
+Each itinerary carries legs, layovers, elapsed / flying / layover minutes,
+per-layover overnight flags, and counts by kind.
 
-Sorts: `arrival` (earliest arrival, fewer legs), `legs` (fewest flights,
-then arrival), `partner` (fewest partner flights: each is a ZED fare plus
-taxes, each extra flight more taxes; then legs, then arrival). Ties fall back
-to later departure, then the flight-number key, so the order is deterministic.
+Sorts: `arrival` (earliest arrival, fewer legs), `legs` (fewest flights, then
+arrival), `partner` (fewest partner flights, then legs, then arrival; offered
+only when a result has a partner flight; partner flights are booked
+separately on that airline's staff-travel terms). Ties fall back to later
+departure, then the flight-number key, so the order is deterministic.
+
+### Longer routings
+
+When the default search finds nothing on an open day, the page reruns it with
+`maxDetour: Infinity`, the 250 km backtrack rule off and foreign stops
+allowed. Anything found is listed under "Longer routings: these go well out of
+the way" (AKL→HNL via Vancouver, LHR→CDG via Toronto, MIA→FLL), after a line
+saying there is no routing within the default rules. If that is empty too, the
+empty state explains why (past, not published, no flights from or to the
+airport, none within four flights).
 
 `findRoutes()` memoises per (from, to, day, options, scheduleVersion) in an
 LRU of 500.

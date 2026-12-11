@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { resetScheduleSource, setScheduleSource } from '../../data/schedule-index';
+import { rec, route } from '../../data/testing/schedule-fixtures';
 import { setLocale } from '../../i18n/locale';
 import { AIRPORTS_FETCH } from '../../places/airport-index.service';
 import { CITIES_FETCH } from '../../places/city-index.service';
@@ -65,7 +67,15 @@ async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => F
   return { fixture, el, nav, state, field, choose, setDate, search, settle };
 }
 
-beforeEach(() => setLocale('en'));
+/** YKF (Kitchener) is the one non-hub airport here with Air Canada schedules; YHU has none. */
+beforeEach(() => {
+  setLocale('en');
+  setScheduleSource([
+    route('YKF', 'YYZ', rec('AC8000', '08:00', '09:00', '2026-09-01', '2027-12-03')),
+    route('LIS', 'YUL', rec('AC835', '07:10', '09:10', '2026-09-01', '2027-12-03')),
+  ], { generatedAt: '2026-10-01T06:00:00Z', coverageFrom: '2026-09-01', coverageTo: '2027-12-03', hubToHub: true });
+});
+afterEach(() => resetScheduleSource());
 
 describe('SearchCardComponent', () => {
   it('is one summary row until tapped, then opens its fields', async () => {
@@ -281,6 +291,25 @@ describe('SearchCardComponent', () => {
     await choose('from', 'saint-hubert');
     expect(field('from').value).toContain('YHU');
     await search();
-    expect(nav).toHaveBeenCalledWith(['/search', 'YHU', 'YUL'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
+    expect(el.querySelector('[data-search-error]')!.textContent).toContain('The nearest Air Canada hub to');
+    expect(nav).not.toHaveBeenCalled();
+  });
+
+  it('a From that is not a hub and has no schedules is searched from the nearest hub, with a line saying so', async () => {
+    const { choose, search, nav, el, field, settle } = await setup();
+    await choose('from', 'saint-hubert');
+    expect(field('from').value).toContain('YHU');
+    await choose('to', 'lisbon');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('From YHU (');
+    expect(el.querySelector('[data-nearest-hub]')!.textContent).toContain('no Air Canada schedules from this airport in our data; showing from the nearest hub, Montréal (YUL)');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/to', 'LIS'], { queryParams: { from: 'YUL' } });
+    nav.mockClear();
+    el.querySelector<HTMLButtonElement>('[data-search-open]')!.click();
+    await settle();
+    await choose('from', 'kitchener');
+    await choose('to', 'vancouver');
+    await search();
+    expect(nav).toHaveBeenCalledWith(['/search', 'YKF', 'YVR'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
   });
 });

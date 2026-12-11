@@ -157,6 +157,8 @@ export const home: Translation<typeof en> = {
   'home.find.count': '{n, plural, one {# suggestion} other {# suggestions}}',
   'home.find.pickTo': 'Choisissez où aller.',
   'home.find.same': 'Choisissez deux aéroports différents.',
+  'home.find.sameHub': 'La plaque tournante d’Air Canada la plus proche de {city} est {hub}. Choisissez une destination ailleurs.',
+  'home.find.noSchedules': 'De {code} ({city}, {country})\u00a0: aucun horaire d’Air Canada depuis cet aéroport dans nos données; affichage depuis la plaque tournante la plus proche, {hub} ({hubCode})',
   'home.find.nearestHub': 'De {code} ({city}, {country})\u00a0: la plaque tournante d’Air Canada la plus proche est {hub}',
   'home.find.noCity': 'Aucune ville trouvée près de {airport}.',
   'home.find.offline': 'Liste complète des aéroports indisponible hors ligne. Aéroports d’Air Canada affichés.',

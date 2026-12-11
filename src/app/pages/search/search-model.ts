@@ -9,7 +9,7 @@ import { t } from '../../i18n/t';
 import { nearestHub } from '../../places/airport-search';
 import type { DayCount } from '../../planner/round-trip';
 import {
-  ROUTE_SORTS, DEFAULT_MAX_LEGS, findRoutes, sortRoutes, type LegKind, type RouteItinerary, type RouteLeg, type RouteOptions, type RouteSort,
+  ROUTE_SORTS, DEFAULT_MAX_LEGS, MIN_CONNECT, findRoutes, sortRoutes, type LegKind, type RouteItinerary, type RouteLeg, type RouteOptions, type RouteSort,
 } from '../../planner/route-finder';
 import { hm, hubDisplayName, isOutside, prettyFlight } from '../../ui/format';
 import { flightPath } from '../../ui/links';
@@ -32,7 +32,7 @@ export interface SearchQuery {
 
 const IATA = /^[A-Z]{3}$/;
 
-/** The page's query from its URL; null when the airports are not codes. A missing or bad dep is `today`. */
+/** The page's query from its URL; null when the airports are not codes or dep is not a real date. A missing dep is `today`. */
 export function readSearch(
   orig: string | null | undefined, dest: string | null | undefined,
   q: { dep?: string | null; ret?: string | null; sort?: string | null }, today: string,
@@ -40,7 +40,8 @@ export function readSearch(
   const from = (orig ?? '').toUpperCase();
   const to = (dest ?? '').toUpperCase();
   if (!IATA.test(from) || !IATA.test(to) || from === to) return null;
-  const dep = isDateKey(q.dep) ? q.dep : today;
+  if (q.dep && !isDateKey(q.dep)) return null;
+  const dep = q.dep || today;
   const ret = isDateKey(q.ret) && q.ret > dep ? q.ret : null;
   const sort = (ROUTE_SORTS as readonly string[]).includes(q.sort ?? '') ? (q.sort as RouteSort) : 'arrival';
   return { from, to, dep, ret, sort };
@@ -55,16 +56,28 @@ export function searchParams(s: Pick<SearchQuery, 'dep' | 'ret' | 'sort'>): Reco
 }
 
 /**
- * Engine options from the Settings: the layover limits as set, the minimum
- * connection table (60 domestic, 90 international or partner) plus the minutes
- * the traveller asked for above the default 60 as a standby buffer.
+ * Engine options from the Settings: the layover limits as set and the minimum
+ * connection flat between Air Canada flights (45 / 60 / 90 / 120, as /plan and
+ * the flight pages); a connection involving a partner or another carrier uses
+ * max(setting, 90) (see minConnectFor).
  */
 export function routeOptionsFor(c: ConnectOptions): RouteOptions {
   return {
-    standbyBuffer: Math.max(0, (c.minConnect ?? DEFAULT_MIN_CONNECT) - DEFAULT_MIN_CONNECT),
+    minConnect: c.minConnect ?? DEFAULT_MIN_CONNECT,
     maxLayover: c.maxLayover,
     allowOvernight: c.allowOvernight ?? false,
   };
+}
+
+/** The minimum connections the footer states: between Air Canada flights, and with a partner airline. */
+export function connectNumbers(c: ConnectOptions): { ac: number; partner: number } {
+  const ac = c.minConnect ?? DEFAULT_MIN_CONNECT;
+  return { ac, partner: Math.max(ac, MIN_CONNECT.partner) };
+}
+
+/** What the longer-routings fallback relaxes: the detour cap, the 250 km backtrack rule and the foreign-stop rule. */
+export function longerOptions(o: RouteOptions): RouteOptions {
+  return { ...o, maxDetour: Infinity, backtrackKm: Infinity, noForeignStopover: false };
 }
 
 /** The published window that applies to a search out of `from` (its own, else the global one). */
@@ -76,6 +89,15 @@ export function coverageFor(from: string): Coverage {
 export function resultsOn(from: string, to: string, day: string, opts: RouteOptions, sort: RouteSort, today: string, coverage: Coverage | null): RouteItinerary[] {
   if (day < today || isOutside(day, coverage)) return [];
   return sortRoutes(findRoutes(from, to, day, opts), sort);
+}
+
+/**
+ * When the default search finds nothing on an open day: the itineraries with no detour cap, no backtrack rule and
+ * foreign stops allowed (AKL → HNL via Vancouver, LHR → CDG via Toronto), sorted. [] when there are none either.
+ */
+export function longerOn(from: string, to: string, day: string, opts: RouteOptions, sort: RouteSort, today: string, coverage: Coverage | null): RouteItinerary[] {
+  if (day < today || isOutside(day, coverage)) return [];
+  return sortRoutes(findRoutes(from, to, day, longerOptions(opts)), sort);
 }
 
 /** One strip cell per key: counts of itineraries (nonstop and with connections) and the first departure. */
@@ -152,7 +174,6 @@ export interface CardView {
   /** '+1' for a later arrival date than the departure date (local at each end). */
   plus: string;
   plusAria: string;
-  route: string;
   total: string;
   facts: string;
   legs: LegView[];
@@ -193,7 +214,9 @@ export function cardOf(it: RouteItinerary, fmt: TimeFormat, name?: NameOf): Card
   const dep = formatClock(first.depLocal, fmt);
   const arr = formatClock(last.arrLocal, fmt);
   const total = t('planner.search.total', { dur: hm(it.totalMin) });
-  const facts = t('planner.search.facts', { flights: it.legs.length, partner: it.counts.partner });
+  const facts = it.counts.partner
+    ? t('planner.search.factsPartner', { flights: it.legs.length, partner: it.counts.partner })
+    : t('planner.search.facts', { flights: it.legs.length });
   const stops = it.layovers.map((min, i) => {
     const place = `${placeOf(it.legs[i].dest, name)} (${it.legs[i].dest})`;
     return it.overnight[i]
@@ -203,7 +226,6 @@ export function cardOf(it: RouteItinerary, fmt: TimeFormat, name?: NameOf): Card
   const pa = plusAria(it.arrDayOffset);
   return {
     key: it.key, dep, arr, plus: formatDayOffset(it.arrDayOffset), plusAria: pa,
-    route: [it.origin, ...it.hubs, it.dest].join(' – '), // i18n-ignore
     total, facts,
     legs: it.legs.map(l => legView(l, fmt)),
     stops,

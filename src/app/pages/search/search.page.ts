@@ -1,27 +1,28 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { HomeButtonComponent } from '../../components/shared/home-button.component';
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
-import { stripKeys } from '../../planner/round-trip';
-import { DEFAULT_MAX_LEGS, MIN_CONNECT, type RouteSort } from '../../planner/route-finder';
+import { stripKeys, type DayCount } from '../../planner/round-trip';
+import { DEFAULT_MAX_LEGS, type RouteOptions, type RouteSort } from '../../planner/route-finder';
 import { AppStateService } from '../../state/app-state.service';
 import { PrefsService } from '../../state/prefs.service';
 import { DayCountStripComponent } from '../../ui/day-count-strip.component';
-import { longDay } from '../../ui/format';
+import { longDayLabel } from '../../ui/format';
 import { planPath, searchPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { airportTz, findDestination } from '../../utils/airports';
 import { formatKm } from '../../utils/geo';
 import { formatKey, todayKey } from '../../utils/time';
 import {
-  type CardView, anyPartner, cardOf, coverageFor, dayCounts, emptyView, nearestDays, placeOf, readSearch, resultsOn, routeOptionsFor,
-  searchParams,
+  type CardView, type TimeFormat, anyPartner, cardOf, connectNumbers, coverageFor, dayCounts, emptyView, longerOn, nearestDays, placeOf, readSearch, resultsOn,
+  routeOptionsFor, searchParams,
 } from './search-model';
 
-/** Cards listed before "Show all". */
-export const CARDS_SHOWN = 8;
+/** Cards listed before "Show N more". */
+export const CARDS_SHOWN = 12;
 /** Days either side of the picked day on each strip. */
 const STRIP_SPAN = 3;
 
@@ -31,7 +32,39 @@ interface Section {
   to: string;
   day: string;
   cards: CardView[];
+  /** Only when cards is empty on an open day: itineraries with no detour cap ("Longer routings"). */
+  longer: CardView[];
   heading: string;
+}
+
+/** Everything a strip's counts depend on. */
+interface StripPlan {
+  from: string;
+  to: string;
+  keys: string[];
+  center: string;
+  today: string;
+  min: string | null;
+  token: string;
+  opts: RouteOptions;
+  loading: boolean;
+  fmt: TimeFormat;
+}
+
+/** A day whose count is not computed yet (the strip shows a dot). */
+function placeholderDay(key: string): DayCount {
+  return { key, state: 'loading', total: 0, direct: 0, connecting: 0, hidden: 0, first: null, last: null };
+}
+
+/** Runs `fn` when the browser is idle (soon after, without requestIdleCallback); returns the cancel. */
+function idle(fn: () => void): () => void {
+  const w = globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void };
+  if (w.requestIdleCallback) {
+    const h = w.requestIdleCallback(fn, { timeout: 120 });
+    return () => w.cancelIdleCallback?.(h);
+  }
+  const h = setTimeout(fn, 0);
+  return () => clearTimeout(h);
 }
 
 /**
@@ -47,7 +80,7 @@ interface Section {
 @Component({
   selector: 'app-search-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent],
+  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare sr">
@@ -77,57 +110,30 @@ interface Section {
               <h2 class="ui-h3" [id]="'sr-' + s.id">{{ s.heading }}</h2>
               <span class="ui-tag ui-tag--blue tn">{{ s.from }} → {{ s.to }}</span>
             </div>
-            <app-day-count-strip class="strip" [attr.data-strip]="s.id" variant="routes" [days]="strip(s.id)" [selected]="s.day"
-                                 [label]="t('planner.search.stripAria', { from: s.from, to: s.to, date: longDate(s.day) })"
-                                 (pick)="pickDay(s.id, $event)" (extend)="extend(s.id, $event)" />
+            @let e = noCards(s) ? empty(s) : null;
+            @if (!e || (e.why !== 'noFrom' && e.why !== 'noTo')) {
+              <app-day-count-strip class="strip" [attr.data-strip]="s.id" variant="routes" [days]="strip(s.id)" [selected]="s.day" [year]="year()"
+                                   [label]="t('planner.search.stripAria', { from: s.from, to: s.to, date: longDate(s.day) })"
+                                   (pick)="pickDay(s.id, $event)" (extend)="extend(s.id, $event)" />
+            }
             @if (s.cards.length) {
               <p class="cnt ui-sub" [attr.data-count]="s.id">{{ t('planner.search.count', { n: s.cards.length }) }}</p>
-              <ol class="cards" [attr.data-list]="s.id">
-                @for (c of visible(s); track c.key) {
-                  <li class="ui-card rc" [attr.data-card]="c.key">
-                    <h3 class="rc__h tn" [attr.aria-label]="c.aria">
-                      <span class="rc__tm">{{ c.dep }} → {{ c.arr }}@if (c.plus) {<sup class="rc__plus">{{ c.plus }}</sup>}</span>
-                      <span class="rc__tot">{{ c.total }}</span>
-                    </h3>
-                    <ol class="legs">
-                      @for (l of c.legs; track $index) {
-                        <li class="leg">
-                          @if (l.link; as lk) {
-                            <a class="leg__b is-link" [routerLink]="lk.path" [queryParams]="lk.query" [attr.aria-label]="l.aria" data-leg-link>
-                              <span class="leg__l1 tn"><b>{{ l.flight }}</b> · {{ l.carrier }}</span>
-                              <span class="leg__l2 tn">{{ l.from }} {{ l.dep }} → {{ l.to }} {{ l.arr }}@if (l.plus) {<sup>{{ l.plus }}</sup>}</span>
-                              <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
-                              <span class="leg__chev" aria-hidden="true">›</span>
-                            </a>
-                          } @else {
-                            <div class="leg__b" [attr.aria-label]="l.aria" role="group">
-                              <span class="leg__l1 tn"><b>{{ l.flight }}</b> · {{ l.carrier }}</span>
-                              <span class="leg__l2 tn">{{ l.from }} {{ l.dep }} → {{ l.to }} {{ l.arr }}@if (l.plus) {<sup>{{ l.plus }}</sup>}</span>
-                              <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
-                            </div>
-                          }
-                        </li>
-                        @if (c.stops[$index]; as st) {
-                          <li class="stop tn" [class.is-night]="st.overnight" [attr.data-stop]="st.overnight ? 'overnight' : 'connect'">
-                            @if (st.overnight) { <app-icon name="moon" [size]="14" /> } @else { <app-icon name="clock" [size]="14" /> }
-                            {{ st.text }}
-                          </li>
-                        }
-                      }
-                    </ol>
-                    <p class="rc__f tn" data-facts>{{ c.facts }}</p>
-                  </li>
-                }
-              </ol>
-              @if (s.cards.length > visible(s).length) {
-                <button type="button" class="ui-link more" (click)="showAll(s.id)">{{ t('planner.plan.showAll', { n: s.cards.length }) }}</button>
-              }
+              <ng-container *ngTemplateOutlet="list; context: { s: s, cards: s.cards, longer: false }" />
+            } @else if (s.longer.length) {
+              <div class="ui-card empty" [attr.data-empty]="empty(s).why" role="status">
+                <p>{{ empty(s).text }}</p>
+              </div>
+              <div class="longer" [attr.data-longer]="s.id">
+                <p class="longer__h" data-longer-note>{{ t('planner.search.longer') }}</p>
+                <p class="cnt ui-sub" [attr.data-count]="s.id">{{ t('planner.search.count', { n: s.longer.length }) }}</p>
+                <ng-container *ngTemplateOutlet="list; context: { s: s, cards: s.longer, longer: true }" />
+              </div>
             } @else {
-              @let e = empty(s);
-              <div class="ui-card empty" [attr.data-empty]="e.why" role="status">
-                <p>{{ e.text }}</p>
-                @if (e.routeOnly) { <p class="ui-sub">{{ e.routeOnly }}</p> }
-                @if (e.nearestHub; as h) {
+              @let e2 = empty(s);
+              <div class="ui-card empty" [attr.data-empty]="e2.why" role="status">
+                <p>{{ e2.text }}</p>
+                @if (e2.routeOnly) { <p class="ui-sub">{{ e2.routeOnly }}</p> }
+                @if (e2.nearestHub; as h) {
                   <p class="ui-sub">{{ t('planner.search.empty.nearestHub', { name: h.name, code: h.code, km: km(h.km) }) }}</p>
                   <button type="button" class="ui-btn ui-btn--sm" (click)="searchFrom(h.code)" data-from-hub>{{ t('planner.search.empty.fromHub', { code: h.code }) }}</button>
                 }
@@ -148,7 +154,49 @@ interface Section {
             }
           </section>
         }
-        <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, dom: mct().domestic, intl: mct().international }) }}</p>
+        <ng-template #list let-s="s" let-cards="cards" let-longer="longer">
+          <ol class="cards" [attr.data-list]="longer ? null : s.id" [attr.data-list-longer]="longer ? s.id : null">
+            @for (c of visible(s, cards); track c.key) {
+              <li class="ui-card rc" [attr.data-card]="c.key">
+                <h3 class="rc__h tn" [attr.aria-label]="c.aria">
+                  <span class="rc__tm">{{ c.dep }} → {{ c.arr }}@if (c.plus) {<sup class="rc__plus">{{ c.plus }}</sup>}</span>
+                  <span class="rc__tot">{{ c.total }}</span>
+                </h3>
+                <ol class="legs">
+                  @for (l of c.legs; track $index) {
+                    <li class="leg">
+                      @if (l.link; as lk) {
+                        <a class="leg__b is-link" [routerLink]="lk.path" [queryParams]="lk.query" [attr.aria-label]="l.aria" data-leg-link>
+                          <span class="leg__l1 tn"><b>{{ l.flight }}</b> · {{ l.carrier }}</span>
+                          <span class="leg__l2 tn">{{ l.from }} {{ l.dep }} → {{ l.to }} {{ l.arr }}@if (l.plus) {<sup>{{ l.plus }}</sup>}</span>
+                          <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
+                          <span class="leg__chev" aria-hidden="true">›</span>
+                        </a>
+                      } @else {
+                        <div class="leg__b" [attr.aria-label]="l.aria" role="group">
+                          <span class="leg__l1 tn"><b>{{ l.flight }}</b> · {{ l.carrier }}</span>
+                          <span class="leg__l2 tn">{{ l.from }} {{ l.dep }} → {{ l.to }} {{ l.arr }}@if (l.plus) {<sup>{{ l.plus }}</sup>}</span>
+                          <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
+                        </div>
+                      }
+                    </li>
+                    @if (c.stops[$index]; as st) {
+                      <li class="stop tn" [class.is-night]="st.overnight" [attr.data-stop]="st.overnight ? 'overnight' : 'connect'">
+                        @if (st.overnight) { <app-icon name="moon" [size]="14" /> } @else { <app-icon name="clock" [size]="14" /> }
+                        {{ st.text }}
+                      </li>
+                    }
+                  }
+                </ol>
+                <p class="rc__f tn" data-facts>{{ c.facts }}</p>
+              </li>
+            }
+          </ol>
+          @if (cards.length > visible(s, cards).length) {
+            <button type="button" class="ui-link more" (click)="showAll(s.id)" data-show-more>{{ t('planner.search.showMore', { n: cards.length - visible(s, cards).length }) }}</button>
+          }
+        </ng-template>
+        <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, ac: mct().ac, partner: mct().partner }) }}</p>
         <p class="foot ui-sub">{{ t('flight.footer') }}</p>
       } @else {
         <div class="ui-card empty" role="status" data-empty="bad">
@@ -168,6 +216,7 @@ interface Section {
     .nw { white-space: nowrap; }
     .ctx { margin: 2px 0 12px; font-size: 13px; }
     .sort { display: block; margin-bottom: 4px; }
+    .sort ::ng-deep .seg__b { min-height: 44px; }
     .sec { margin-top: 18px; min-width: 0; }
     .sec .ui-sec-h { margin-bottom: 8px; align-items: center; gap: 8px; flex-wrap: wrap; }
     .sec h2 { margin: 0; }
@@ -194,6 +243,8 @@ interface Section {
     .stop.is-night { color: var(--amber-ink); font-weight: 600; }
     .rc__f { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
     .more { margin-top: 10px; font-size: 13px; min-height: 44px; }
+    .longer { margin-top: 14px; }
+    .longer__h { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--amber-ink); }
     .empty { padding: 14px 16px; display: grid; gap: 8px; justify-items: start; }
     .empty p { margin: 0; font-size: 14px; }
     .near { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -216,10 +267,7 @@ export class SearchPage {
   readonly sort = input<string>();
 
   protected readonly maxLegs = DEFAULT_MAX_LEGS;
-  protected readonly mct = computed(() => {
-    const buffer = routeOptionsFor(this.state.connect()).standbyBuffer ?? 0;
-    return { domestic: MIN_CONNECT.domestic + buffer, international: MIN_CONNECT.international + buffer };
-  });
+  protected readonly mct = computed(() => connectNumbers(this.state.connect()));
   private readonly all = signal<Record<'out' | 'home', boolean>>({ out: false, home: false });
   private readonly ext = signal<Record<'out' | 'home', { before: number; after: number }>>({
     out: { before: 0, after: 0 }, home: { before: 0, after: 0 },
@@ -233,8 +281,24 @@ export class SearchPage {
     void this.airports.ensureLoaded();
     // Keep the picked days in view: the strips start days before them, wider than a phone.
     effect(() => {
-      this.strips();
+      this.stripPlan();
       afterNextRender(() => this.centerStrips(), { injector: this.injector });
+    });
+    // The ±3-day strips count itineraries for seven days: after the cards have painted, one day per idle slice.
+    effect(() => {
+      const plan = this.stripPlan();
+      untracked(() => this.startStrips(plan));
+    });
+    // ?sort=partner when no result has a partner flight: back to the default order.
+    effect(() => {
+      const q = this.query();
+      if (!q || q.sort !== 'partner' || this.loading()) return;
+      const lists = this.sections().flatMap(s => [s.cards, s.longer]).map(l => l.map(c => c.it));
+      if (!anyPartner(...lists)) untracked(() => this.go({ sort: 'arrival' }));
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.gen++;
+      this.cancelSlice?.();
     });
   }
 
@@ -280,9 +344,11 @@ export class SearchPage {
     const mk = (id: Section['id'], from: string, to: string, day: string): Section => {
       const today = todayKey(this.tzOf(from), this.state.nowMs());
       const its = this.loading() ? [] : resultsOn(from, to, day, opts, q.sort, today, coverageFor(from));
+      const longer = this.loading() || its.length ? [] : longerOn(from, to, day, opts, q.sort, today, coverageFor(from));
       return {
         id, from, to, day,
         cards: its.map(it => cardOf(it, fmt, this.name)),
+        longer: longer.map(it => cardOf(it, fmt, this.name)),
         heading: t(id === 'out' ? 'planner.search.outHeading' : 'planner.search.homeHeading', { date: this.shortDate(day) }),
       };
     };
@@ -292,7 +358,7 @@ export class SearchPage {
   });
 
   /** Some section lists an itinerary (the sort is hidden otherwise). */
-  protected readonly hasResults = computed(() => this.sections().some(s => s.cards.length > 0));
+  protected readonly hasResults = computed(() => this.sections().some(s => s.cards.length > 0 || s.longer.length > 0));
 
   /** The partner sort is offered only when some result has a partner flight. */
   protected readonly sortOptions = computed<SegOption[]>(() => {
@@ -300,35 +366,95 @@ export class SearchPage {
       { value: 'arrival', label: t('planner.search.sort.arrival') },
       { value: 'legs', label: t('planner.search.sort.legs') },
     ];
-    return anyPartner(...this.sections().map(s => s.cards.map(c => c.it)))
+    return anyPartner(...this.sections().flatMap(s => [s.cards, s.longer]).map(l => l.map(c => c.it)))
       ? [...base, { value: 'partner', label: t('planner.search.sort.partner') }]
       : base;
   });
 
-  protected readonly announce = computed(() => this.sections().map(s => `${s.heading}: ${t('planner.search.count', { n: s.cards.length })}`).join('. '));
+  protected readonly announce = computed(() => this.sections().map(s => `${s.heading}: ${t('planner.search.count', { n: s.cards.length || s.longer.length })}`).join('. '));
 
-  private readonly strips = computed(() => {
+  /** What each strip counts: its days and the inputs that decide the counts (the token changes when they do). */
+  private readonly stripPlan = computed(() => {
     const q = this.query();
-    const res: Record<'out' | 'home', ReturnType<typeof dayCounts>> = { out: [], home: [] };
-    if (!q) return res;
+    const out: Record<'out' | 'home', StripPlan | null> = { out: null, home: null };
+    if (!q) return out;
     const opts = this.opts();
     const ext = this.ext();
-    const mk = (from: string, to: string, center: string, e: { before: number; after: number }, min: string | null) => {
+    const loading = this.loading();
+    const fmt = this.fmt();
+    const mk = (from: string, to: string, center: string, e: { before: number; after: number }, min: string | null): StripPlan => {
       const today = todayKey(this.tzOf(from), this.state.nowMs());
       const keys = stripKeys(center, STRIP_SPAN + e.before, STRIP_SPAN + e.after, today);
-      return dayCounts(from, to, keys, opts, { today, coverage: coverageFor(from), loading: this.loading(), fmt: this.fmt(), min });
+      const token = [from, to, today, min, loading, fmt, opts.minConnect, opts.maxLayover, opts.allowOvernight].join('|');
+      return { from, to, keys, center, today, min, token, opts, loading, fmt };
     };
-    res.out = mk(q.from, q.to, q.dep, ext.out, null);
-    if (q.ret) res.home = mk(q.to, q.from, q.ret, ext.home, q.dep);
+    out.out = mk(q.from, q.to, q.dep, ext.out, null);
+    if (q.ret) out.home = mk(q.to, q.from, q.ret, ext.home, q.dep);
+    return out;
+  });
+
+  /** Counts computed so far, per strip (reset when the token changes). */
+  private readonly stripDone = signal<Record<'out' | 'home', { token: string; days: Record<string, DayCount> }>>({
+    out: { token: '', days: {} }, home: { token: '', days: {} },
+  });
+  private gen = 0;
+  private cancelSlice: (() => void) | null = null;
+
+  private readonly strips = computed(() => {
+    const plan = this.stripPlan();
+    const done = this.stripDone();
+    const res: Record<'out' | 'home', DayCount[]> = { out: [], home: [] };
+    for (const id of ['out', 'home'] as const) {
+      const p = plan[id];
+      if (!p) continue;
+      const d = done[id].token === p.token ? done[id].days : {};
+      res[id] = p.keys.map(key => d[key] ?? placeholderDay(key));
+    }
     return res;
   });
+
+  /** Computes the missing strip days one per idle slice, the picked day's neighbours first. */
+  private startStrips(plan: Record<'out' | 'home', StripPlan | null>): void {
+    this.cancelSlice?.();
+    const gen = ++this.gen;
+    this.stripDone.update(d => ({
+      out: plan.out && d.out.token === plan.out.token ? d.out : { token: plan.out?.token ?? '', days: {} },
+      home: plan.home && d.home.token === plan.home.token ? d.home : { token: plan.home?.token ?? '', days: {} },
+    }));
+    const queue: { id: 'out' | 'home'; key: string }[] = [];
+    for (const id of ['out', 'home'] as const) {
+      const p = plan[id];
+      if (!p) continue;
+      const have = this.stripDone()[id].days;
+      const dist = (k: string) => Math.abs(Date.parse(k) - Date.parse(p.center));
+      for (const key of [...p.keys].sort((a, b) => dist(a) - dist(b))) if (!have[key]) queue.push({ id, key });
+    }
+    const step = () => {
+      this.cancelSlice = null;
+      if (gen !== this.gen) return;
+      const job = queue.shift();
+      if (!job) return;
+      const p = plan[job.id]!;
+      const day = dayCounts(p.from, p.to, [job.key], p.opts, { today: p.today, coverage: coverageFor(p.from), loading: p.loading, fmt: p.fmt, min: p.min })[0];
+      this.stripDone.update(d => ({ ...d, [job.id]: { token: p.token, days: { ...d[job.id].days, [job.key]: day } } }));
+      if (queue.length) this.cancelSlice = idle(step);
+    };
+    if (queue.length) afterNextRender(() => { if (gen === this.gen) this.cancelSlice = idle(step); }, { injector: this.injector });
+  }
+
+  /** Four-digit year of today at the From airport: dates in other years carry their year. */
+  protected readonly year = computed(() => this.todayFrom().slice(0, 4));
 
   protected strip(id: 'out' | 'home') {
     return this.strips()[id];
   }
 
-  protected visible(s: Section): CardView[] {
-    return this.all()[s.id] ? s.cards : s.cards.slice(0, CARDS_SHOWN);
+  protected noCards(s: Section): boolean {
+    return !s.cards.length && !s.longer.length;
+  }
+
+  protected visible(s: Section, cards: CardView[]): CardView[] {
+    return this.all()[s.id] ? cards : cards.slice(0, CARDS_SHOWN);
   }
 
   protected empty(s: Section) {
@@ -353,11 +479,11 @@ export class SearchPage {
   }
 
   protected shortDate(key: string): string {
-    return formatKey(key, { weekday: 'short', month: 'short', day: 'numeric' });
+    return formatKey(key, { weekday: 'short', month: 'short', day: 'numeric', ...(key.slice(0, 4) !== this.year() ? { year: 'numeric' } : {}) });
   }
 
   protected longDate(key: string): string {
-    return longDay(key);
+    return longDayLabel(key, this.todayFrom());
   }
 
   protected km(n: number): string {

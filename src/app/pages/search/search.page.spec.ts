@@ -12,7 +12,8 @@ import { PREFS_STORAGE } from '../../state/prefs.service';
 import { MemoryStorage } from '../../state/testing';
 import { estimatedInstance } from '../../utils/connections';
 import {
-  anyPartner, cardOf, carrierName, dayCounts, emptyView, legLink, nearestDays, readSearch, routeOptionsFor, searchParams,
+  anyPartner, cardOf, carrierName, connectNumbers, dayCounts, emptyView, legLink, longerOn, longerOptions, nearestDays, readSearch, resultsOn,
+  routeOptionsFor, searchParams,
 } from './search-model';
 import { SearchPage } from './search.page';
 
@@ -24,7 +25,7 @@ import { SearchPage } from './search.page';
  */
 const ROUTES = [
   route('YUL', 'YVR', rec('AC301', '06:30', '09:05', '2026-09-01', '2027-03-28')),
-  route('YUL', 'YYZ', rec('AC401', '07:00', '08:20', '2026-09-01', '2027-03-28'), rec('AC403', '20:00', '21:20', '2026-09-01', '2027-03-28')),
+  route('YUL', 'YYZ', rec('AC400', '05:30', '06:50', '2026-09-01', '2027-03-28'), rec('AC401', '07:00', '08:20', '2026-09-01', '2027-03-28'), rec('AC403', '20:00', '21:20', '2026-09-01', '2027-03-28')),
   route('YYZ', 'YVR', rec('AC101', '10:00', '12:05', '2026-09-01', '2027-03-28'), rec('AC105', '08:30', '10:35', '2026-09-01', '2027-03-28')),
   route('YVR', 'YUL', rec('AC300', '07:00', '14:45', '2026-09-01', '2027-03-28')),
   route('LIS', 'YUL', rec('AC835', '07:10', '09:10', '2026-09-01', '2027-03-28', 'Mon,Tue,Wed,Thu,Fri,Sat')),
@@ -50,8 +51,11 @@ describe('search model', () => {
   it('reads the query: codes, a dep (else today), a ret after it, a known sort', () => {
     expect(readSearch('yul', 'yvr', { dep: DAY, ret: '2026-11-22', sort: 'legs' }, TODAY))
       .toEqual({ from: 'YUL', to: 'YVR', dep: DAY, ret: '2026-11-22', sort: 'legs' });
-    expect(readSearch('YUL', 'YVR', { dep: 'nope', ret: DAY, sort: 'price' }, TODAY))
+    expect(readSearch('YUL', 'YVR', { ret: DAY, sort: 'price' }, TODAY))
       .toEqual({ from: 'YUL', to: 'YVR', dep: TODAY, ret: DAY, sort: 'arrival' });
+    // A dep that is not a real date is a bad link, never today.
+    expect(readSearch('YUL', 'YVR', { dep: '2027-02-30' }, TODAY)).toBeNull();
+    expect(readSearch('YUL', 'YVR', { dep: 'nope' }, TODAY)).toBeNull();
     expect(readSearch('YUL', 'YVR', { dep: DAY, ret: DAY }, TODAY)!.ret).toBeNull();
     expect(readSearch('YUL', 'YUL', {}, TODAY)).toBeNull();
     expect(readSearch('YU', 'YVR', {}, TODAY)).toBeNull();
@@ -60,10 +64,38 @@ describe('search model', () => {
     expect(searchParams({ dep: DAY, ret: '2026-11-22', sort: 'partner' })).toEqual({ dep: DAY, ret: '2026-11-22', sort: 'partner' });
   });
 
-  it('turns the Settings into engine options: the minutes above 60 are a standby buffer', () => {
-    expect(routeOptionsFor({})).toEqual({ standbyBuffer: 0, maxLayover: undefined, allowOvernight: false });
-    expect(routeOptionsFor({ minConnect: 90, maxLayover: 480, allowOvernight: true })).toEqual({ standbyBuffer: 30, maxLayover: 480, allowOvernight: true });
-    expect(routeOptionsFor({ minConnect: 45 }).standbyBuffer).toBe(0);
+  it('turns the Settings into engine options: the minimum connection flat for Air Canada, max(setting, 90) with a partner', () => {
+    expect(routeOptionsFor({})).toEqual({ minConnect: 60, maxLayover: undefined, allowOvernight: false });
+    expect(routeOptionsFor({ minConnect: 90, maxLayover: 480, allowOvernight: true })).toEqual({ minConnect: 90, maxLayover: 480, allowOvernight: true });
+    for (const m of [45, 60, 90, 120]) {
+      expect(routeOptionsFor({ minConnect: m }).minConnect).toBe(m);
+      expect(connectNumbers({ minConnect: m })).toEqual({ ac: m, partner: Math.max(m, 90) });
+    }
+    expect(connectNumbers({})).toEqual({ ac: 60, partner: 90 });
+  });
+
+  it('applies the Settings flat to Air Canada connections in the results, international ones too', () => {
+    setScheduleSource([
+      route('YUL', 'YYZ', rec('AC401', '07:00', '08:20', '2026-09-01', '2027-03-28')),
+      route('YYZ', 'LHR', rec('AC848', '09:05', '21:00', '2026-09-01', '2027-03-28')), // 45 min after landing
+    ], META);
+    resetRouteMemo();
+    expect(resultsOn('YUL', 'LHR', DAY, routeOptionsFor({ minConnect: 45 }), 'arrival', TODAY, null).length).toBe(1);
+    expect(resultsOn('YUL', 'LHR', DAY, routeOptionsFor({ minConnect: 60 }), 'arrival', TODAY, null).length).toBe(0);
+  });
+
+  it('when the default search is empty, lists the longer routings (no detour cap, no backtrack rule, foreign stops allowed)', () => {
+    setScheduleSource([
+      route('YOW', 'CDG', rec('AC890', '18:00', '07:30', '2026-09-01', '2027-03-28')),
+      route('CDG', 'YEG', rec('AC891', '12:00', '13:00', '2026-09-01', '2027-03-28')),
+    ], META);
+    resetRouteMemo();
+    const o = routeOptionsFor({});
+    expect(resultsOn('YOW', 'YEG', DAY, o, 'arrival', TODAY, null)).toEqual([]);
+    const longer = longerOn('YOW', 'YEG', DAY, o, 'arrival', TODAY, null);
+    expect(longer.map(i => i.key)).toEqual(['AC890+AC891']);
+    expect(longerOn('YOW', 'YEG', '2026-11-01', o, 'arrival', TODAY, null)).toEqual([]);
+    expect(longerOptions(o)).toMatchObject({ maxDetour: Infinity, backtrackKm: Infinity, noForeignStopover: false });
   });
 
   it('counts itineraries per day, and says why a day is closed', () => {
@@ -93,7 +125,7 @@ describe('search model', () => {
     expect(card.legs[0].carrier).toBe('Air Canada');
     expect(card.legs[0].badge).toBe('Published');
     expect(card.stops).toEqual([{ text: 'Overnight in Toronto (YYZ) · 11h10', overnight: true }]);
-    expect(card.facts).toBe('2 flights · 0 partner flights');
+    expect(card.facts).toBe('2 flights');
     expect(card.total).toMatch(/^Total /);
     expect(card.aria).toContain('arrives the next day');
     // Hub to hub legs have no flight page.
@@ -115,7 +147,7 @@ describe('search model', () => {
     const b = toRouteLeg({ ...estimatedInstance('YUL', 'YVR', DAY, '11:00', 330), estimated: false, flightNumber: 'AC305', aircraft: '333' });
     const card = cardOf(routeItinerary([a, b]), '24h');
     expect(card.stops[0].text).toMatch(/^Correspondance de .+ à Montr.al \(YUL\)$/);
-    expect(card.facts).toBe('2 vols · 0 vol partenaire');
+    expect(card.facts).toBe('2 vols');
     expect(card.legs[0].badge).toBe('Horaire publié');
   });
 
@@ -129,13 +161,14 @@ describe('search model', () => {
     expect(ylw.nearestHub).toMatchObject({ code: 'YVR', name: 'Vancouver' });
     expect(emptyView('YLW', 'YVR', DAY, { ...ctx, pos: () => ({ lat: 49.95, lng: -119.38 }) }).nearestHub).toBeNull();
     expect(emptyView('YUL', 'SEZ', DAY, ctx).why).toBe('noTo');
-    expect(emptyView('YUL', 'LIS', DAY, ctx)).toMatchObject({ why: 'none', text: 'No itinerary of up to 4 flights YUL → LIS leaves on 2026-11-19 in the published schedules.' });
+    expect(emptyView('YUL', 'LIS', DAY, ctx)).toMatchObject({ why: 'none', text: 'No routing with up to 4 Air Canada flights YUL → LIS on 2026-11-19.' });
   });
 
   it('offers the partner sort only when a result has a partner flight', () => {
     const f = toRouteLeg({ ...estimatedInstance('YUL', 'LIS', DAY, '22:10', 425), estimated: false, flightNumber: 'TP260', aircraft: null }, 'partner', 'TP');
     expect(anyPartner([routeItinerary([f])])).toBe(true);
     expect(anyPartner([], [routeItinerary([{ ...f, kind: 'published' }])])).toBe(false);
+    expect(cardOf(routeItinerary([f]), '24h').facts).toBe('1 flight · 1 partner flight');
   });
 });
 
@@ -149,7 +182,14 @@ interface Inputs {
   sort?: string;
 }
 
-async function render(inputs: Inputs, prefs: object = {}) {
+async function settleStrips(fixture: { detectChanges(): void }): Promise<void> {
+  for (let i = 0; i < 25; i++) {
+    await new Promise(r => setTimeout(r, 3));
+    fixture.detectChanges();
+  }
+}
+
+async function render(inputs: Inputs, prefs: object = {}, flush = true) {
   const storage = new MemoryStorage();
   storage.setItem('ac.prefs.v1', JSON.stringify(prefs));
   TestBed.configureTestingModule({
@@ -165,6 +205,8 @@ async function render(inputs: Inputs, prefs: object = {}) {
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
+  // The strips count one day per idle slice after the first paint.
+  if (flush) await settleStrips(fixture);
   const el = fixture.nativeElement as HTMLElement;
   const state = TestBed.inject(AppStateService);
   return { fixture, el, nav, state };
@@ -176,15 +218,16 @@ describe('SearchPage', () => {
     expect(el.querySelector('[data-search-title]')!.textContent).toContain('YUL → YVR');
     expect(el.querySelector('[data-search-title]')!.textContent).toContain('Thu, Nov 19');
     const cards = [...el.querySelectorAll('[data-list="out"] [data-card]')].map(c => c.getAttribute('data-card'));
-    expect(cards).toEqual(['AC301', 'AC401+AC101']);
+    // AC401+AC101 leaves later and lands later than the nonstop: dropped; AC400+AC105 leaves earlier: a standby fallback, kept.
+    expect(cards).toEqual(['AC301', 'AC400+AC105']);
     expect(el.querySelector('[data-count="out"]')!.textContent).toContain('2 itineraries');
     expect(el.querySelectorAll('[data-strip="out"] [role=option]').length).toBe(7);
     expect(el.querySelector('[data-stop="connect"]')!.textContent).toContain('connection in Toronto (YYZ)');
-    expect(el.querySelector('[data-facts]')!.textContent).toContain('1 flight · 0 partner flights');
-    // No partner flights: two sorts only.
+        // No partner flights: two sorts only.
     expect(el.querySelectorAll('[data-sort] button').length).toBe(2);
     expect(el.querySelector('[data-section="home"]')).toBeNull();
-    expect(el.textContent).toContain('minimum connection 60 min in Canada and 90 min with an international flight');
+    expect(el.textContent).toContain('Minimum connection 60 min between Air Canada flights, 90 min when a partner airline is involved');
+    expect(el.querySelector('[data-facts]')!.textContent!.trim()).toBe('1 flight');
   });
 
   it('sorts by fewest flights through the URL', async () => {
@@ -211,7 +254,7 @@ describe('SearchPage', () => {
   it('explains an empty day and suggests the nearest days with itineraries', async () => {
     const { el, nav } = await render({ dest: 'LIS', dep: DAY });
     const empty = el.querySelector('[data-empty="none"]')!;
-    expect(empty.textContent).toContain('No itinerary of up to 4 flights YUL → LIS leaves on Thu, Nov 19');
+    expect(empty.textContent).toContain('No routing with up to 4 Air Canada flights YUL → LIS on Thu, Nov 19.');
     const days = [...empty.querySelectorAll<HTMLButtonElement>('[data-suggest]')];
     expect(days.length).toBeGreaterThan(0);
     expect(days[0].textContent).toContain('Wed, Nov 18');
@@ -253,12 +296,117 @@ describe('SearchPage', () => {
     const { el } = await render({});
     expect(el.querySelector('[data-search-title]')!.textContent).toContain('jeu. 19 nov.');
     expect(el.querySelector('[data-section="out"] h2')!.textContent).toContain('Vols aller');
-    expect(el.querySelector('[data-facts]')!.textContent).toContain('1 vol · 0 vol partenaire');
+    expect(el.querySelector('[data-facts]')!.textContent!.trim()).toBe('1 vol');
   });
 
   it('says so for a bad link', async () => {
     const { el } = await render({ orig: 'YUL', dest: 'YUL' });
     expect(el.querySelector('[data-empty="bad"]')!.textContent).toContain('not complete');
+  });
+
+  it('shows no strip when the airport has no flights from or to it', async () => {
+    const { el } = await render({ orig: 'YHU', dest: 'LIS' });
+    expect(el.querySelector('[data-empty="noFrom"]')).not.toBeNull();
+    expect(el.querySelector('[data-strip]')).toBeNull();
+  });
+
+  it('shows no strip when no flight goes to the airport', async () => {
+    const { el } = await render({ orig: 'YUL', dest: 'SEZ' });
+    expect(el.querySelector('[data-empty="noTo"]')).not.toBeNull();
+    expect(el.querySelector('[data-strip]')).toBeNull();
+  });
+
+  it('paints the cards first and fills the strip one day per idle slice', async () => {
+    const { el, fixture } = await render({}, {}, false);
+    expect(el.querySelectorAll('[data-list="out"] [data-card]').length).toBe(2);
+    const cells = () => [...el.querySelectorAll<HTMLElement>('[data-strip="out"] [role=option]')];
+    expect(cells().length).toBe(7);
+    expect(cells().every(c => c.textContent!.includes('·'))).toBe(true);
+    expect(cells().some(c => c.textContent!.includes('options'))).toBe(false);
+    await settleStrips(fixture);
+    expect(cells().find(c => c.getAttribute('aria-selected') === 'true')!.textContent).toContain('2 options');
+  });
+
+  it('lists longer routings under a clear line when the default search is empty', async () => {
+    setScheduleSource([
+      route('YOW', 'CDG', rec('AC890', '18:00', '07:30', '2026-09-01', '2027-03-28')),
+      route('CDG', 'YEG', rec('AC891', '12:00', '13:00', '2026-09-01', '2027-03-28')),
+    ], META);
+    resetRouteMemo();
+    const { el } = await render({ orig: 'YOW', dest: 'YEG' });
+    expect(el.querySelector('[data-empty="none"]')!.textContent).toContain('No routing with up to 4 Air Canada flights YOW → YEG on Thu, Nov 19.');
+    expect(el.querySelector('[data-longer-note]')!.textContent).toContain('Longer routings: these go well out of the way');
+    expect([...el.querySelectorAll('[data-list-longer="out"] [data-card]')].map(c => c.getAttribute('data-card'))).toEqual(['AC890+AC891']);
+    expect(el.querySelector('[data-list="out"]')).toBeNull();
+  });
+
+  it('says it in French: the longer routings line', async () => {
+    setScheduleSource([
+      route('YOW', 'CDG', rec('AC890', '18:00', '07:30', '2026-09-01', '2027-03-28')),
+      route('CDG', 'YEG', rec('AC891', '12:00', '13:00', '2026-09-01', '2027-03-28')),
+    ], META);
+    resetRouteMemo();
+    setLocale('fr');
+    const { el } = await render({ orig: 'YOW', dest: 'YEG' });
+    expect(el.querySelector('[data-longer-note]')!.textContent).toContain('Trajets plus longs\u00a0: ils font un grand détour');
+  });
+
+  it('lists 12 cards and "Show N more" for the rest', async () => {
+    const recs = Array.from({ length: 15 }, (_, i) => rec(`AC${500 + i}`, `${String(6 + i).padStart(2, '0')}:00`, `${String(8 + i).padStart(2, '0')}:00`, '2026-09-01', '2027-03-28'));
+    setScheduleSource([route('YUL', 'YVR', ...recs)], META);
+    resetRouteMemo();
+    const { el, fixture } = await render({});
+    expect(el.querySelectorAll('[data-list="out"] [data-card]').length).toBe(12);
+    const more = el.querySelector<HTMLButtonElement>('[data-show-more]')!;
+    expect(more.textContent).toContain('Show 3 more');
+    more.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-list="out"] [data-card]').length).toBe(15);
+    expect(el.querySelector('[data-show-more]')).toBeNull();
+  });
+
+  it('keeps earlier-leaving connections as standby fallbacks next to a faster nonstop', async () => {
+    setScheduleSource([
+      route('YUL', 'YVR', rec('AC301', '10:00', '12:35', '2026-09-01', '2027-03-28')),
+      route('YUL', 'YYZ', rec('AC400', '05:30', '06:50', '2026-09-01', '2027-03-28')),
+      route('YYZ', 'YVR', rec('AC104', '08:00', '10:05', '2026-09-01', '2027-03-28')),
+    ], META);
+    resetRouteMemo();
+    const { el } = await render({});
+    expect([...el.querySelectorAll('[data-list="out"] [data-card]')].map(c => c.getAttribute('data-card'))).toEqual(['AC400+AC104', 'AC301']);
+  });
+
+  it('says a date that is not real is a bad link, never today', async () => {
+    const { el } = await render({ dep: '2027-02-30' });
+    expect(el.querySelector('[data-empty="bad"]')).not.toBeNull();
+    expect(el.querySelector('[data-search-title]')).toBeNull();
+  });
+
+  it('puts the year in the title, the strip and the unpublished text when the date is not this year', async () => {
+    const { el } = await render({ dep: '2027-01-05' });
+    expect(el.querySelector('[data-search-title]')!.textContent).toContain('Tue, Jan 5, 2027');
+    expect(el.querySelector('[data-strip="out"] [role=option]')!.textContent).toContain('2027');
+    expect(el.querySelector('[data-section="out"] h2')!.textContent).toContain('2027');
+  });
+
+  it('names the year of the last published day in the unpublished text', async () => {
+    const { el } = await render({ dep: '2027-04-02' });
+    expect(el.querySelector('[data-empty="unpublished"]')!.textContent).toContain('Mar 28, 2027');
+  });
+
+  it("keeps this year's dates short", async () => {
+    const { el } = await render({});
+    expect(el.querySelector('[data-search-title]')!.textContent).not.toContain('2026');
+  });
+
+  it('turns ?sort=partner into the default order when no result has a partner flight', async () => {
+    const { nav } = await render({ sort: 'partner' });
+    expect(nav).toHaveBeenCalledWith(['/search', 'YUL', 'YVR'], expect.objectContaining({ replaceUrl: true, queryParams: expect.not.objectContaining({ sort: expect.anything() }) }));
+  });
+
+  it('leaves ?sort=legs alone', async () => {
+    const { nav } = await render({ sort: 'legs' });
+    expect(nav).not.toHaveBeenCalled();
   });
 
   it('Back goes home when there is nothing of ours underneath', async () => {

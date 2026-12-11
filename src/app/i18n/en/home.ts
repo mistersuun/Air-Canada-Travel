@@ -162,6 +162,8 @@ export const home = {
   'home.find.count': '{n, plural, one {# suggestion} other {# suggestions}}',
   'home.find.pickTo': 'Choose where to go.',
   'home.find.same': 'Choose two different airports.',
+  'home.find.sameHub': 'The nearest Air Canada hub to {city} is {hub}. Choose a destination away from it.',
+  'home.find.noSchedules': 'From {code} ({city}, {country}): no Air Canada schedules from this airport in our data; showing from the nearest hub, {hub} ({hubCode})',
   'home.find.nearestHub': 'From {code} ({city}, {country}): nearest Air Canada hub is {hub}',
   'home.find.noCity': 'No city record found near {airport}.',
   'home.find.offline': 'Full airport list unavailable offline. Showing Air Canada airports.',

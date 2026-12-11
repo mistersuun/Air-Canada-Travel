@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { getCoverage, getOriginCodes } from '../../data/schedule-index';
+import { getCoverage, getDestinationCodes, getOriginCodes } from '../../data/schedule-index';
 import { findRoutes } from '../../planner/route-finder';
 import { IconComponent } from '../../components/shared/icons.component';
 import { locale } from '../../i18n/locale';
@@ -25,8 +25,8 @@ import { SearchDraftService } from './search-draft.service';
  * airport (code, city, airport name or country). Search goes to the round trip
  * planner from a hub to a destination Air Canada flies to, to the multi-leg
  * results page (/search) for a hub as To or a From that is not a hub, and to
- * Reach for an airport the route finder does not reach (from the nearest hub
- * when From is not one, and a line says so). See decideSearch.
+ * Reach for an airport the route finder does not reach. A From that is not a
+ * hub and has no schedules is replaced by the nearest hub, and a line says so. See decideSearch.
  */
 @Component({
   selector: 'app-search-card',
@@ -50,7 +50,7 @@ import { SearchDraftService } from './search-draft.service';
           <app-airport-field class="sc__to" role="to" [label]="t('home.find.to')" [value]="to()" (picked)="setTo($event)" />
         </div>
         @if (nearest(); as n) {
-          <p class="sc__note ui-sub" data-nearest-hub>{{ t('home.find.nearestHub', { code: n.code, city: n.city, country: n.country, hub: n.hub }) }}</p>
+          <p class="sc__note ui-sub" data-nearest-hub>{{ t(n.noSchedules ? 'home.find.noSchedules' : 'home.find.nearestHub', { code: n.code, city: n.city, country: n.country, hub: n.hub, hubCode: n.hubCode }) }}</p>
         }
         <app-seg class="sc__trip" glass stretch [ariaLabel]="t('home.find.trip')" [options]="tripOptions()" [value]="trip()"
                  (valueChange)="trip.set($event === 'one' ? 'one' : 'round')" />
@@ -161,15 +161,19 @@ export class SearchCardComponent {
     return [this.from()?.code ?? '', this.to()?.code ?? t('home.find.summaryTo'), dates].join(' · ');
   });
 
-  /** The hub a non-hub From is searched from (only Reach does that; the results page starts at From itself). */
+  /** The hub a non-hub From with no schedules is searched from (a From with schedules is searched from itself). */
   protected readonly nearest = computed(() => {
     const code = this.from()?.code;
     if (!code) return null;
     const d = this.decision();
-    const o = d.kind === 'reach' ? d.origin : null;
+    const o = d.kind === 'reach' || d.kind === 'plan' || d.kind === 'sameHub' ? d.origin
+      : d.kind === 'routes' && d.fromCode ? { hub: d.from, fromCode: d.fromCode } : null;
     if (!o?.fromCode) return null;
     const a = this.airports.airport(code);
-    return { code, city: a?.city ?? code, country: a ? countryNameIn(a.iso2, locale()) : '', hub: hubDisplayName(o.hub) };
+    return {
+      code, city: a?.city ?? code, country: a ? countryNameIn(a.iso2, locale()) : '', hub: hubDisplayName(o.hub), hubCode: o.hub,
+      noSchedules: getDestinationCodes(code).length === 0,
+    };
   });
 
   /** The destination the calendar picker can open for, when To is one Air Canada flies to. */
@@ -263,6 +267,9 @@ export class SearchCardComponent {
         return;
       case 'same':
         this.error.set(t('home.find.same'));
+        return;
+      case 'sameHub':
+        this.error.set(t('home.find.sameHub', { city: this.airports.airport(this.from()?.code ?? '')?.city ?? d.origin.hub, hub: hubDisplayName(d.origin.hub) }));
         return;
       case 'routes': {
         const msg = this.dateError(d.from);

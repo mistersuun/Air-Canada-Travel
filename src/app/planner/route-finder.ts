@@ -181,10 +181,11 @@ export const DEFAULT_MAX_TOTAL_MIN = 48 * 60;
 export interface RouteOptions {
   /** Most flights in one itinerary (default 4). */
   maxLegs?: number;
-  /** A flat minimum connection for every change; overrides MIN_CONNECT (regression, user setting). */
+  /**
+   * The traveller's minimum connection (Settings): used flat between Air Canada flights; any connection
+   * involving a partner or another carrier uses max(this, 90). Overrides the MIN_CONNECT table.
+   */
   minConnect?: number;
-  /** Extra minutes added to every minimum connection (standby buffer). */
-  standbyBuffer?: number;
   /** Maximum same-day layover (default 360). */
   maxLayover?: number;
   /** Allow layovers that cross midnight locally, up to max(maxLayover, 14 h) (default false). */
@@ -206,14 +207,13 @@ export interface RouteOptions {
   avoid?: readonly string[];
   /** Per final flight: every Pareto prefix ('pareto', default) or the latest-departing one ('best'). */
   collapse?: 'pareto' | 'best';
-  /** Drop an itinerary when one with fewer legs is no worse on every criterion (default true). */
+  /** Drop an itinerary when one with fewer legs departs no later, arrives no later and is no worse on partner / estimated legs (default true). */
   pruneExtraLegs?: boolean;
 }
 
 interface Resolved {
   maxLegs: number;
   flat: number | null;
-  buffer: number;
   maxLayover: number;
   allowOvernight: boolean;
   maxDetour: number;
@@ -231,7 +231,6 @@ function resolve(o: RouteOptions): Resolved {
   const r = {
     maxLegs: Math.max(1, Math.min(6, o.maxLegs ?? DEFAULT_MAX_LEGS)),
     flat: o.minConnect ?? null,
-    buffer: Math.max(0, o.standbyBuffer ?? 0),
     maxLayover: o.maxLayover ?? DEFAULT_MAX_LAYOVER,
     allowOvernight: o.allowOvernight ?? false,
     maxDetour: o.maxDetour ?? DEFAULT_MAX_DETOUR,
@@ -243,18 +242,21 @@ function resolve(o: RouteOptions): Resolved {
     best: o.collapse === 'best',
     pruneExtraLegs: o.pruneExtraLegs ?? true,
   };
-  const key = [r.maxLegs, r.flat, r.buffer, r.maxLayover, r.allowOvernight, r.maxDetour, r.backtrackKm, r.noForeignStopover, r.maxTotalMin,
+  const key = [r.maxLegs, r.flat, r.maxLayover, r.allowOvernight, r.maxDetour, r.backtrackKm, r.noForeignStopover, r.maxTotalMin,
     [...r.via].sort().join(','), [...r.avoid].sort().join(','), r.best, r.pruneExtraLegs].join('|');
   return { ...r, key };
 }
 
-/** Minimum connection from leg `a` to leg `b` (MIN_CONNECT, or the flat override, plus the buffer). */
-export function minConnectFor(a: RouteLeg, b: RouteLeg, opts: Pick<RouteOptions, 'minConnect' | 'standbyBuffer'> = {}): number {
-  const buffer = Math.max(0, opts.standbyBuffer ?? 0);
-  if (opts.minConnect !== undefined) return opts.minConnect + buffer;
-  if (a.kind === 'partner' || b.kind === 'partner' || a.carrier !== b.carrier) return MIN_CONNECT.partner + buffer;
-  if (!isDomestic(a) || !isDomestic(b)) return MIN_CONNECT.international + buffer;
-  return MIN_CONNECT.domestic + buffer;
+/**
+ * Minimum connection from leg `a` to leg `b`. With a Settings value (`minConnect`): that value between Air
+ * Canada flights, max(value, 90) when a partner leg or a change of carrier is involved. Without: the MIN_CONNECT table.
+ */
+export function minConnectFor(a: RouteLeg, b: RouteLeg, opts: Pick<RouteOptions, 'minConnect'> = {}): number {
+  const partner = a.kind === 'partner' || b.kind === 'partner' || a.carrier !== b.carrier;
+  if (opts.minConnect !== undefined) return partner ? Math.max(opts.minConnect, MIN_CONNECT.partner) : opts.minConnect;
+  if (partner) return MIN_CONNECT.partner;
+  if (!isDomestic(a) || !isDomestic(b)) return MIN_CONNECT.international;
+  return MIN_CONNECT.domestic;
 }
 
 // ── Itineraries ─────────────────────────────────────────────────────────────
@@ -444,7 +446,7 @@ export function searchRoutes(q: RouteQuery, net: LegNetwork, opts: RouteOptions 
     return p && goalPos ? greatCircleKm(p, goalPos) : null;
   };
   const maxLay = o.allowOvernight ? Math.max(o.maxLayover, OVERNIGHT_MAX_LAYOVER) : o.maxLayover;
-  const minMct = o.flat !== null ? o.flat + o.buffer : Math.min(MIN_CONNECT.domestic, MIN_CONNECT.international, MIN_CONNECT.partner) + o.buffer;
+  const minMct = o.flat !== null ? o.flat : Math.min(MIN_CONNECT.domestic, MIN_CONNECT.international, MIN_CONNECT.partner);
 
   /** Labels per flight instance (all rounds). */
   const bags = new Map<RouteLeg, Label[]>();
@@ -509,7 +511,7 @@ export function searchRoutes(q: RouteQuery, net: LegNetwork, opts: RouteOptions 
         if (b.kind === 'estimated' && l.leg.kind === 'estimated') continue; // never chain two invented legs
         if (visited(l, b.dest)) continue;
         const lay = (b.depUtc - l.leg.arrUtc) / MINUTE_MS;
-        if (lay < minConnectFor(l.leg, b, { minConnect: o.flat ?? undefined, standbyBuffer: o.buffer })) continue;
+        if (lay < minConnectFor(l.leg, b, { minConnect: o.flat ?? undefined })) continue;
         const overnight = isOvernight(l.leg, b);
         if (overnight ? !o.allowOvernight || lay > maxLay : lay > o.maxLayover) continue;
         if (b.arrUtc - l.dep > o.maxTotalMin * MINUTE_MS) continue;
@@ -545,9 +547,12 @@ export function searchRoutes(q: RouteQuery, net: LegNetwork, opts: RouteOptions 
   return kept.sort(ROUTE_COMPARATORS.arrival);
 }
 
-/** True when `y` has fewer flights than `x` and is no worse on departure, arrival, partner and estimated legs. */
+/**
+ * True when `y` has fewer flights than `x`, departs no later and arrives no later, and is no worse on partner
+ * and estimated legs. An itinerary that leaves earlier than every shorter one stays: it is a standby fallback.
+ */
 function extraLegsBuyNothing(x: RouteItinerary, y: RouteItinerary): boolean {
-  return y.legs.length < x.legs.length && y.departUtc >= x.departUtc && y.arriveUtc <= x.arriveUtc
+  return y.legs.length < x.legs.length && y.departUtc <= x.departUtc && y.arriveUtc <= x.arriveUtc
     && y.counts.partner <= x.counts.partner && y.counts.estimated <= x.counts.estimated;
 }
 

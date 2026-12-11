@@ -176,7 +176,9 @@ describe('choosing an airport', () => {
 
 describe('decideSearch', () => {
   const pos = (c: string) => index.byCode.get(c) ?? null;
-  const base = { dep: '2027-03-01', ret: '2027-03-08', pos };
+  /** YHU (Saint-Hubert) and SEZ have no Air Canada schedules in this world; every other airport does. */
+  const flies = (c: string) => c !== 'YHU' && c !== 'SEZ' && c !== 'YLW';
+  const base = { dep: '2027-03-01', ret: '2027-03-08', pos, flies };
 
   it('sends a hub to an AC destination to the planner, with dates', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'LIS' })).toEqual({
@@ -190,7 +192,7 @@ describe('decideSearch', () => {
   });
 
   it('sends a From that is not a hub to the results page, and keeps the nearest hub for Reach', () => {
-    expect(decideSearch({ ...base, from: 'YHU', to: 'LIS' })).toEqual({ kind: 'routes', from: 'YHU', to: 'LIS', dep: '2027-03-01', ret: '2027-03-08' });
+    expect(decideSearch({ ...base, from: 'YKF', to: 'LIS' })).toEqual({ kind: 'routes', from: 'YKF', to: 'LIS', dep: '2027-03-01', ret: '2027-03-08' });
     expect(decideSearch({ ...base, from: 'LIS', to: 'CDG' })).toMatchObject({ kind: 'routes', from: 'LIS', to: 'CDG' });
     expect(decideSearch({ ...base, from: 'YKF', to: 'SEZ' })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YYZ', fromCode: 'YKF' } });
     expect(originFor('YKF', pos)).toEqual({ hub: 'YYZ', fromCode: 'YKF' });
@@ -208,8 +210,21 @@ describe('decideSearch', () => {
     expect(decideSearch({ ...base, from: 'YUL', to: 'YVR' })).toMatchObject({ kind: 'routes', from: 'YUL', to: 'YVR' });
     expect(decideSearch({ ...base, from: 'YUL', to: 'YYZ', dep: null })).toEqual({ kind: 'routes', from: 'YUL', to: 'YYZ', dep: null, ret: null });
     expect(decideSearch({ ...base, from: 'YKF', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'YKF', to: 'YUL' });
-    expect(decideSearch({ ...base, from: 'YHU', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'YHU', to: 'YUL' });
     expect(decideSearch({ ...base, from: 'LIS', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'LIS', to: 'YUL', dep: '2027-03-01' });
+  });
+
+  it('searches a non-hub From with no schedules from the nearest hub, as before wave 2 (and says so with fromCode)', () => {
+    expect(decideSearch({ ...base, from: 'YHU', to: 'LIS' })).toEqual({
+      kind: 'plan', to: 'LIS', origin: { hub: 'YUL', fromCode: 'YHU' }, dep: '2027-03-01', ret: '2027-03-08',
+    });
+    expect(decideSearch({ ...base, from: 'YHU', to: 'YVR' })).toEqual({
+      kind: 'routes', from: 'YUL', to: 'YVR', dep: '2027-03-01', ret: '2027-03-08', fromCode: 'YHU',
+    });
+    expect(decideSearch({ ...base, from: 'YHU', to: 'SEZ' })).toMatchObject({ kind: 'reach', to: 'SEZ', origin: { hub: 'YUL', fromCode: 'YHU' } });
+    expect(decideSearch({ ...base, from: 'YHU', to: 'YUL' })).toEqual({ kind: 'sameHub', origin: { hub: 'YUL', fromCode: 'YHU' } });
+    // With schedules the airport is searched from itself; a hub never needs them.
+    expect(decideSearch({ ...base, from: 'YKF', to: 'YUL' })).toMatchObject({ kind: 'routes', from: 'YKF' });
+    expect(decideSearch({ ...base, from: 'YUL', to: 'LIS', flies: () => false })).toMatchObject({ kind: 'plan', origin: { hub: 'YUL', fromCode: null } });
   });
 
   it('refuses the same airport and empty fields', () => {

@@ -2,9 +2,10 @@ import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject, input, 
 import { Router, RouterLink } from '@angular/router';
 import { IconComponent } from '../../components/shared/icons.component';
 import { HUBS } from '../../data/destinations';
+import { deName } from '../../i18n/elision';
 import { t } from '../../i18n/t';
 import { GroundTimetableService } from '../../places/ground-timetable.service';
-import { partnerReach, reachGateways } from '../../places/reach';
+import { nearPartnerAirport, partnerReach, reachGateways } from '../../places/reach';
 import { PartnersService } from '../../planner/partners.service';
 import { AppStateService } from '../../state/app-state.service';
 import { ProvenanceTagComponent } from '../../trips/ui/provenance-tag.component';
@@ -98,16 +99,30 @@ type Editing = 'dep' | 'home' | 'hub';
               <p class="ui-sub cov" data-coverage>{{ t('places.reach.coverage') }}</p>
 
               @if (!rows().length && !unknownRows().length) {
-                @for (c of partnerCards(); track c.key) {
+                @for (c of partnerCards().cards; track c.key) {
                   <section class="ui-card empty" data-partner-reach [attr.aria-labelledby]="'pr-' + c.key">
                     <h2 class="ui-h3" [id]="'pr-' + c.key">{{ c.title }}</h2>
                     <p class="ui-sub">{{ c.text }}</p>
+                    @if (c.otherDay) { <p class="ui-sub" data-partner-day>{{ c.otherDay }}</p> }
                     <a class="ui-btn ui-btn--dark" [routerLink]="c.path" [queryParams]="c.query" data-partner-go>{{ c.go }}</a>
+                  </section>
+                }
+                @for (c of partnerCards().infos; track c.key) {
+                  <section class="ui-card empty" data-partner-info>
+                    <p class="ui-sub">{{ c.text }} {{ c.why }}</p>
+                  </section>
+                }
+                @if (partnerWait() === 'loading') {
+                  <p class="ui-sub status" role="status" data-partner-loading>{{ t('places.reach.partnerLoading') }}</p>
+                } @else if (partnerWait() === 'error') {
+                  <section class="ui-card empty" role="status" data-partner-failed>
+                    <p class="ui-sub">{{ t('places.reach.partnerFailed') }}</p>
+                    <button type="button" class="ui-btn ui-btn--sm" (click)="retryPartners()" data-partner-retry>{{ t('common.retry') }}</button>
                   </section>
                 }
               }
 
-              @if (!rows().length) {
+              @if (!rows().length && partnerWait() !== 'loading') {
                 <section class="ui-card empty" role="status">
                   @if (unknownRows().length) {
                     <h2 class="ui-h3">{{ t('places.reach.noKnownTitle', { place: placeName() }) }}</h2>
@@ -347,25 +362,62 @@ export class ReachPage {
     return reachGateways({ place, hub: p.hub, dateKey: p.dep, includeOtherHubs: p.hubs, sort: p.sort, connect: this.state.connect() });
   });
 
+  /** No Air Canada gateway in range, so partner flights are the way in: only for a place near an airport partners fly to. */
+  private readonly partnerNeeded = computed(() => {
+    const place = this.placeObj();
+    return !!place && !this.result().gateways.length && !this.result().unknownOnward.length && nearPartnerAirport(place);
+  });
+
+  /** 'loading' while partners.json is on its way (no empty card first, then a card that shifts the page), 'error' when it failed. */
+  protected readonly partnerWait = computed<'loading' | 'error' | null>(() => {
+    if (!this.partnerNeeded()) return null;
+    const st = this.partners.status();
+    return st === 'idle' || st === 'loading' ? 'loading' : st === 'error' ? 'error' : null;
+  });
+
+  protected retryPartners(): void {
+    void this.partners.ensureLoaded(true);
+  }
+
   /**
    * With no Air Canada gateway in range: partner flights into an airport within 150 km of the place
-   * (partners.json), each with a button to the results from this search's hub on its departure day.
+   * (partners.json). A card with a button to the results (on the search day, or the nearest day within three that has
+   * a routing) only when the route finder reaches the place from this search's hub; else the facts, with no promise.
    */
   protected readonly partnerCards = computed(() => {
+    const none = { cards: [], infos: [] };
     const place = this.placeObj();
-    if (!place || this.partners.status() !== 'ready' || this.result().gateways.length || this.result().unknownOnward.length) return [];
+    if (!place || !this.partnerNeeded() || this.partners.status() !== 'ready') return none;
     const p = this.p();
-    return partnerReach(place, p.dep).map(c => ({
-      key: `${c.code}-${c.gateway}-${c.carrier}`,
-      title: t('places.reach.partnerTitle', { place: place.name, code: c.code, gateway: c.gatewayCity, carrier: c.carrierName }),
-      text: t('places.reach.partnerText', {
-        gateway: c.gatewayCity, carrier: c.carrierName, source: c.source.name,
-        date: formatKey(c.checked, { month: 'short', day: 'numeric', year: 'numeric' }),
-      }),
-      go: t('places.reach.partnerGo', { from: p.hub }),
-      path: searchPath(p.hub, c.code),
-      query: { ...this.state.globalParams(), dep: p.dep },
-    }));
+    const cards: { key: string; title: string; text: string; otherDay: string; go: string; path: string[]; query: Record<string, string> }[] = [];
+    const infos: { key: string; text: string; why: string }[] = [];
+    const short = (k: string) => formatKey(k, { weekday: 'short', month: 'short', day: 'numeric' });
+    for (const c of partnerReach(place, p.dep, p.hub, this.today())) {
+      const key = `${c.code}-${c.gateway}-${c.carrier}`;
+      if (c.routeDay) {
+        cards.push({
+          key,
+          title: t('places.reach.partnerTitle', { place: place.name, code: c.code, gateway: c.gatewayCity, carrier: c.carrierName }),
+          text: t('places.reach.partnerText', {
+            gateway: c.gatewayCity, carrier: c.carrierName, source: c.source.name,
+            date: formatKey(c.checked, { month: 'short', day: 'numeric', year: 'numeric' }),
+          }),
+          otherDay: c.routeDay === p.dep ? '' : t('places.reach.partnerOtherDay', { hub: p.hub, date: short(p.dep), day: short(c.routeDay) }),
+          go: t('places.reach.partnerGo', { from: p.hub }),
+          path: searchPath(p.hub, c.code),
+          query: { ...this.state.globalParams(), dep: c.routeDay },
+        });
+      } else {
+        infos.push({
+          key,
+          text: t('places.reach.partnerInfo', { carrier: c.carrierName, gateway: c.gatewayCity, gatewayDe: deName(c.gatewayCity), place: place.name, code: c.code }),
+          why: c.acToGateway
+            ? t('places.reach.partnerNoRoute', { hub: p.hub, place: place.name })
+            : t('places.reach.partnerNoAc', { gateway: c.gatewayCity }),
+        });
+      }
+    }
+    return { cards, infos };
   });
 
   readonly rows = computed<GatewayRow[]>(() => this.result().gateways.map(g => gatewayRow(g, this.p().dep)));

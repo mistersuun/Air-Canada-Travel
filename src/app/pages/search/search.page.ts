@@ -5,6 +5,8 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
+import { getOriginCodes } from '../../data/schedule-index';
+import { partnerDestinations } from '../../planner/partners';
 import { PartnersService } from '../../planner/partners.service';
 import { stripKeys, type DayCount } from '../../planner/round-trip';
 import { DEFAULT_MAX_LEGS, type RouteOptions, type RouteSort } from '../../planner/route-finder';
@@ -111,13 +113,18 @@ function idle(fn: () => void): () => void {
               <h2 class="ui-h3" [id]="'sr-' + s.id">{{ s.heading }}</h2>
               <span class="ui-tag ui-tag--blue tn">{{ s.from }} → {{ s.to }}</span>
             </div>
-            @let e = noCards(s) ? empty(s) : null;
+            @let e = loading() || !noCards(s) ? null : empty(s);
             @if (!e || (e.why !== 'noFrom' && e.why !== 'noTo')) {
               <app-day-count-strip class="strip" [attr.data-strip]="s.id" variant="routes" [days]="strip(s.id)" [selected]="s.day" [year]="year()"
                                    [label]="t('planner.search.stripAria', { from: s.from, to: s.to, date: longDate(s.day) })"
                                    (pick)="pickDay(s.id, $event)" (extend)="extend(s.id, $event)" />
             }
-            @if (s.cards.length) {
+            @if (loading()) {
+              <div class="skels" role="status" aria-busy="true" data-loading>
+                <span class="ui-visually-hidden">{{ t('planner.search.loading') }}</span>
+                @for (i of skeleton; track i) { <div class="skel"></div> }
+              </div>
+            } @else if (s.cards.length) {
               <p class="cnt ui-sub" [attr.data-count]="s.id">{{ t('planner.search.count', { n: s.cards.length }) }}</p>
               <ng-container *ngTemplateOutlet="list; context: { s: s, cards: s.cards, longer: false }" />
             } @else if (s.longer.length) {
@@ -128,6 +135,11 @@ function idle(fn: () => void): () => void {
                 <p class="longer__h" data-longer-note>{{ t('planner.search.longer') }}</p>
                 <p class="cnt ui-sub" [attr.data-count]="s.id">{{ t('planner.search.count', { n: s.longer.length }) }}</p>
                 <ng-container *ngTemplateOutlet="list; context: { s: s, cards: s.longer, longer: true }" />
+              </div>
+            } @else if (partnersDown(s)) {
+              <div class="ui-card empty" role="status" data-partners-failed>
+                <p>{{ t('planner.search.partnersFailed') }}</p>
+                <button type="button" class="ui-btn ui-btn--sm" (click)="retryPartners()" data-partners-retry>{{ t('common.retry') }}</button>
               </div>
             } @else {
               @let e2 = empty(s);
@@ -183,6 +195,7 @@ function idle(fn: () => void): () => void {
                       @if (l.partner; as p) {
                         <div class="leg__p" data-partner>
                           @if (p.alliance) { <span class="ui-tag ui-tag--neutral" data-alliance>{{ p.alliance }}</span> }
+                          @if (p.group) { <span class="ui-tag ui-tag--neutral" data-group>{{ p.group }}</span> }
                           @if (p.codeshare) { <p class="leg__n tn" data-codeshare>{{ p.codeshare }}</p> }
                           <p class="leg__n" data-source>{{ p.before }}<a class="ui-link" [href]="p.url" target="_blank" rel="noopener noreferrer"
                             [attr.aria-label]="p.sourceAria" data-source-link>{{ p.source }}</a>{{ p.after }}</p>
@@ -261,6 +274,8 @@ function idle(fn: () => void): () => void {
     .empty { padding: 14px 16px; display: grid; gap: 8px; justify-items: start; }
     .empty p { margin: 0; font-size: 14px; }
     .near { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .skels { display: grid; gap: 10px; }
+    .skel { height: 96px; border-radius: var(--radius-card, 16px); background: var(--fill); }
     .foot { margin: 16px 0 0; font-size: 12px; text-align: center; }
   `],
 })
@@ -338,7 +353,28 @@ export class SearchPage {
     readSearch(this.orig(), this.dest(), { dep: this.dep(), ret: this.ret(), sort: this.sort() }, this.todayFrom()));
 
   private readonly opts = computed(() => routeOptionsFor(this.state.connect()));
-  private readonly loading = computed(() => this.state.dataLoad() === 'loading' || this.partners.status() === 'loading');
+  protected readonly skeleton = [0, 1, 2];
+
+  /**
+   * The page waits on partners.json only when the To it lists may need partner flights: an airport Air Canada does not
+   * fly to, or one the file lists. A plain Air Canada route paints at once and picks the partner legs up when the file is in.
+   */
+  private readonly waitsOnPartners = computed(() => {
+    const q = this.query();
+    const st = this.partners.status();
+    if (!q || (st !== 'idle' && st !== 'loading')) return false;
+    return !getOriginCodes(q.to).length || partnerDestinations().includes(q.to);
+  });
+  protected readonly loading = computed(() => this.state.dataLoad() === 'loading' || this.waitsOnPartners());
+
+  /** partners.json failed and this To may need it: the page says so instead of claiming there is no routing. */
+  protected partnersDown(s: Section): boolean {
+    return this.partners.status() === 'error' && !getOriginCodes(s.to).length;
+  }
+
+  protected retryPartners(): void {
+    void this.partners.ensureLoaded(true);
+  }
   private readonly fmt = computed(() => this.state.timeFormat());
 
   private readonly name = (code: string) => this.airports.airport(code)?.city ?? null;
@@ -354,6 +390,8 @@ export class SearchPage {
   protected readonly sections = computed<Section[]>(() => {
     const q = this.query();
     if (!q) return [];
+    // The cards follow the partner legs once the file is installed (also on an Air Canada route, which painted before).
+    this.partners.status();
     const opts = this.opts();
     const fmt = this.fmt();
     const out: Section[] = [];
@@ -390,7 +428,7 @@ export class SearchPage {
       : base;
   });
 
-  protected readonly announce = computed(() => this.sections().map(s => `${s.heading}: ${t('planner.search.count', { n: s.cards.length || s.longer.length })}`).join('. '));
+  protected readonly announce = computed(() => this.loading() ? '' : this.sections().map(s => `${s.heading}: ${t('planner.search.count', { n: s.cards.length || s.longer.length })}`).join('. '));
 
   /** What each strip counts: its days and the inputs that decide the counts (the token changes when they do). */
   private readonly stripPlan = computed(() => {

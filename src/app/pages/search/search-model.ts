@@ -5,16 +5,17 @@
  */
 import { isRouteOnly, routeOnlyText } from '../../data/route-network';
 import { getCoverage, getDestinationCodes, getOriginCodes, type Coverage } from '../../data/schedule-index';
+import { deName } from '../../i18n/elision';
 import { t } from '../../i18n/t';
 import { nearestHub } from '../../places/airport-search';
-import { partnerDestinations } from '../../planner/partners';
+import { installedPartners, partnerDestinations, validUntil } from '../../planner/partners';
 import type { DayCount } from '../../planner/round-trip';
 import {
   ROUTE_SORTS, DEFAULT_MAX_LEGS, MIN_CONNECT, findRoutes, sortRoutes, type LegKind, type RouteItinerary, type RouteLeg, type RouteOptions, type RouteSort,
 } from '../../planner/route-finder';
-import { hm, hubDisplayName, isOutside, prettyFlight } from '../../ui/format';
+import { airportDisplayName, hm, hubDisplayName, isOutside, prettyFlight } from '../../ui/format';
 import { flightPath } from '../../ui/links';
-import { airportName, airportTz, findDestination, isHub } from '../../utils/airports';
+import { airportTz, findDestination, isHub } from '../../utils/airports';
 import { DEFAULT_MIN_CONNECT, type ConnectOptions } from '../../utils/connections';
 import type { LatLng } from '../../utils/geo';
 import { formatClock, formatDayOffset, formatKey, isDateKey } from '../../utils/time';
@@ -143,7 +144,7 @@ export type NameOf = (code: string) => string | null;
 
 export function placeOf(code: string, name?: NameOf): string {
   if (isHub(code)) return hubDisplayName(code);
-  const own = airportName(code);
+  const own = airportDisplayName(code);
   return own !== code ? own : name?.(code) ?? code;
 }
 
@@ -151,6 +152,8 @@ export function placeOf(code: string, name?: NameOf): string {
 export interface PartnerView {
   /** 'Star Alliance' for a member; null for an airline outside the three alliances. */
   alliance: string | null;
+  /** The airline group when it is not in an alliance ('Lufthansa Group'); null otherwise. */
+  group: string | null;
   /** 'Also sold as AC7618'; null when there is none. */
   codeshare: string | null;
   /** The source line, split around the linked source name. */
@@ -217,10 +220,11 @@ export function partnerView(l: RouteLeg): PartnerView | null {
   const p = l.partner;
   if (l.kind !== 'partner' || !p) return null;
   const date = formatKey(p.checked, { month: 'short', day: 'numeric', year: 'numeric' });
-  const text = t('planner.search.partner.source', { source: p.source.name, date, carrier: p.carrierName });
+  const text = t('planner.search.partner.source', { source: p.source.name, date, carrier: p.carrierName, carrierDe: deName(p.carrierName) });
   const at = text.indexOf(p.source.name);
   return {
     alliance: p.alliance === 'none' ? null : t(`planner.search.alliance.${p.alliance}`),
+    group: p.group ?? null,
     codeshare: p.codeshares.length ? t('planner.search.partner.codeshare', { numbers: p.codeshares.map(prettyFlight).join(', ') }) : null,
     before: at < 0 ? text : text.slice(0, at),
     source: at < 0 ? '' : p.source.name,
@@ -272,7 +276,7 @@ export function cardOf(it: RouteItinerary, fmt: TimeFormat, name?: NameOf): Card
 
 // ── Empty state ─────────────────────────────────────────────────────────────
 
-export type EmptyWhy = 'past' | 'unpublished' | 'noFrom' | 'noTo' | 'none';
+export type EmptyWhy = 'past' | 'unpublished' | 'stale' | 'noFrom' | 'noTo' | 'none';
 
 export interface EmptyView {
   why: EmptyWhy;
@@ -303,6 +307,9 @@ export function emptyView(
       n && n.code !== to ? { code: n.code, name: placeOf(n.code), km: n.km } : null);
   }
   const partnerTo = partnerDestinations().includes(to);
+  // Partner times are listed for 90 days from their check: after that the page says so rather than "no routing".
+  const until = partnerTo ? validUntil(installedPartners()) : null;
+  if (until && day > until) return out('stale', t('planner.search.empty.partnerStale', { date: ctx.dateLabel(until) }));
   if (!getOriginCodes(to).length && !partnerTo) return out('noTo', t('planner.search.empty.noTo', { code: to }));
   return out('none', t(partnerTo ? 'planner.search.empty.nonePartner' : 'planner.search.empty.none', { n: DEFAULT_MAX_LEGS, from, to, date: ctx.dateLabel(day) }));
 }

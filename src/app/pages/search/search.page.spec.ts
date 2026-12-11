@@ -192,7 +192,7 @@ describe('search model', () => {
     const [mk, af] = its.map(i => cardOf(i, '24h').legs[1]);
     expect(mk).toMatchObject({ flight: 'MK015', carrier: 'Air Mauritius', kind: 'partner', badge: 'Partner', link: null });
     expect(mk.partner).toEqual({
-      alliance: null, codeshare: 'Also sold as AF7964', before: 'Times listed by ', source: 'FlightStats',
+      alliance: null, group: null, codeshare: 'Also sold as AF7964', before: 'Times listed by ', source: 'FlightStats',
       after: ', checked Nov 14, 2026 · check with Air Mauritius before you go', url: SRC.url, sourceAria: 'opens FlightStats in a new tab',
     });
     expect(af.partner!.alliance).toBe('SkyTeam');
@@ -205,6 +205,28 @@ describe('search model', () => {
     const l = toRouteLeg({ ...estimatedInstance('FRA', 'CPT', DAY, '22:15', 680), estimated: false, flightNumber: 'LH576', aircraft: null }, 'partner', 'LH');
     const leg = { ...l, partner: { carrierName: 'Lufthansa', alliance: 'star' as const, codeshares: [], source: SRC, checked: '2026-11-14' } };
     expect(cardOf(routeItinerary([leg]), '24h').legs[0].partner!.alliance).toBe('Star Alliance');
+  });
+
+  it('shows the airline group as text for an airline outside the alliances', () => {
+    const l = toRouteLeg({ ...estimatedInstance('FRA', 'SEZ', DAY, '21:45', 580), estimated: false, flightNumber: '4Y156', aircraft: null }, 'partner', '4Y');
+    const leg = { ...l, partner: { carrierName: 'Discover Airlines', alliance: 'none' as const, group: 'Lufthansa Group', codeshares: ['LH4542'], source: SRC, checked: '2026-11-14' } };
+    const v = cardOf(routeItinerary([leg]), '24h').legs[0].partner!;
+    expect(v.alliance).toBeNull();
+    expect(v.group).toBe('Lufthansa Group');
+  });
+
+  it('after the last day the partner times apply, the empty state says they are listed up to a date and need re-checking', () => {
+    installPartners(decodePartners({ v: 1, rows: PARTNER_ROWS })!);
+    const ctx = { today: TODAY, coverage: null, dateLabel: label };
+    // checked 2026-11-14 + 90 days = 2027-02-12
+    const e = emptyView('YUL', 'MRU', '2027-02-13', ctx);
+    expect(e.why).toBe('stale');
+    expect(e.text).toBe('Partner flight times are listed up to 2027-02-12; they need re-checking.');
+    expect(emptyView('YUL', 'MRU', '2027-02-12', ctx).why).toBe('none');
+    // An Air Canada route is unaffected.
+    expect(emptyView('YUL', 'LIS', '2027-02-13', ctx).why).toBe('none');
+    setLocale('fr');
+    expect(emptyView('YUL', 'MRU', '2027-02-13', ctx).text).toBe('Les horaires des vols partenaires sont indiqués jusqu’au 2027-02-12; ils sont à revérifier.');
   });
 
   it('says there is no routing to a place a partner flies to, not that Air Canada has no flights there', () => {
@@ -233,14 +255,16 @@ async function settleStrips(fixture: { detectChanges(): void }): Promise<void> {
   }
 }
 
-async function render(inputs: Inputs, prefs: object = {}, flush = true) {
+const PARTNERS_OK = async () => ({ v: 1, rows: PARTNER_ROWS });
+
+async function render(inputs: Inputs, prefs: object = {}, flush = true, partnersFetch: () => Promise<unknown> = PARTNERS_OK) {
   const storage = new MemoryStorage();
   storage.setItem('ac.prefs.v1', JSON.stringify(prefs));
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
-      { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: PARTNER_ROWS }) },
+      { provide: PARTNERS_FETCH, useValue: partnersFetch },
     ],
   });
   const router = TestBed.inject(Router);
@@ -476,6 +500,50 @@ describe('SearchPage', () => {
     expect(leg.querySelector('[data-codeshare]')!.textContent).toBe('Aussi vendu sous AF7964');
     expect(el.querySelector('[data-card="AC870+MK015"] [data-facts]')!.textContent!.trim()).toBe('2 vols · 1 vol partenaire');
     expect(el.querySelector('[data-partner-note]')!.textContent).toContain('conditions de voyage du personnel');
+  });
+
+  it('says "d\'Air Mauritius" and "d\'Air France" in French (elision)', async () => {
+    setLocale('fr');
+    const { el } = await render({ dest: 'MRU' });
+    expect(el.querySelector('[data-card="AC870+MK015"] [data-source]')!.textContent).toContain('vérifiez auprès d’Air Mauritius avant de partir');
+    expect(el.querySelector('[data-card="AC870+AF470"] [data-source]')!.textContent).toContain('vérifiez auprès d’Air France avant de partir');
+  });
+
+  it('shows the skeleton, never the empty state, while partners.json loads for a place Air Canada does not fly to', async () => {
+    let release!: () => void;
+    const pending = () => new Promise<unknown>(resolve => { release = () => resolve({ v: 1, rows: PARTNER_ROWS }); });
+    const { el, fixture } = await render({ dest: 'MRU' }, {}, false, pending);
+    expect(el.querySelector('[data-loading]')).not.toBeNull();
+    expect(el.querySelector('[data-empty]')).toBeNull();
+    expect(el.querySelector('[data-card]')).toBeNull();
+    release();
+    await settleStrips(fixture);
+    expect(el.querySelector('[data-loading]')).toBeNull();
+    expect(el.querySelectorAll('[data-list="out"] [data-card]').length).toBe(2);
+  });
+
+  it('paints an Air Canada route at once, without waiting for partners.json', async () => {
+    const pending = () => new Promise<unknown>(() => {});
+    const { el } = await render({}, {}, false, pending);
+    expect(el.querySelector('[data-loading]')).toBeNull();
+    expect([...el.querySelectorAll('[data-list="out"] [data-card]')].map(c => c.getAttribute('data-card'))).toContain('AC301');
+  });
+
+  it('says partner flights could not be loaded, with Retry, instead of "no routing", when the file fails', async () => {
+    let fail = true;
+    const calls = vi.fn();
+    const fetcher = async () => { calls(); if (fail) throw new Error('offline'); return { v: 1, rows: PARTNER_ROWS }; };
+    const { el, fixture } = await render({ dest: 'MRU' }, {}, true, fetcher);
+    const box = el.querySelector('[data-partners-failed]')!;
+    expect(box.textContent).toContain('Partner flights could not be loaded. Check your connection.');
+    expect(el.querySelector('[data-empty]')).toBeNull();
+    expect(el.textContent).not.toMatch(/no routing|no flights/i);
+    fail = false;
+    box.querySelector<HTMLButtonElement>('[data-partners-retry]')!.click();
+    await settleStrips(fixture);
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-partners-failed]')).toBeNull();
+    expect(el.querySelectorAll('[data-list="out"] [data-card]').length).toBe(2);
   });
 
   it('shows no partner footer when no result has a partner flight', async () => {

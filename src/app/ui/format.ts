@@ -14,7 +14,8 @@ import {
   addDays, diffDays, formatClock, formatKey, overriddenZoneLabel, tzOffsetMin, utcToLocal, weekdayIndex, weekdayShort,
 } from '../utils/time';
 import { formatWeekLabel, weekRangeInYear } from '../utils/week';
-import { t } from '../i18n/t';
+import { t, tOr } from '../i18n/t';
+import { airportName } from '../utils/airports';
 
 // ── From the flight modal ────────────────────────────────────────────────────
 
@@ -202,6 +203,12 @@ const HUB_DISPLAY = { YUL: 'data.hub.YUL', YQB: 'data.hub.YQB', YTZ: 'data.hub.Y
 export function hubDisplayName(code: string): string {
   const key = HUB_DISPLAY[code as keyof typeof HUB_DISPLAY];
   return key ? t(key) : HUBS.find(h => h.code === code)?.name ?? code;
+}
+
+/** Hub or airport name in the language: the catalogue's `data.airport.<code>` ('Dubaï', 'Maurice') when there is one, else the data's name. */
+export function airportDisplayName(code: string): string {
+  if (HUBS.some(h => h.code === code)) return hubDisplayName(code);
+  return tOr(`data.airport.${code}`, airportName(code));
 }
 
 // ── Round-trip planner (dates-spec §4) ───────────────────────────────────────

@@ -82,11 +82,11 @@ test.describe('search card at 375px', () => {
     expect(problems).toEqual([]);
   });
 
-  test('an airport Air Canada does not fly to opens Reach', async ({ page }) => {
+  test('an airport Air Canada and its partners do not fly to opens Reach', async ({ page }) => {
     await seedOnboarded(page);
     await page.goto('/');
     await openCard(page);
-    await typeIn(page, 'to', 'sez');
+    await typeIn(page, 'to', 'rak');
     await page.locator('input[data-field="to"]').press('Enter');
     await page.locator('[data-search-go]').click();
     await expect(page).toHaveURL(/\/reach\/gn-\d+/);

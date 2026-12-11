@@ -21,7 +21,10 @@ const CLOCK = Date.parse('2026-10-07T12:00:00Z');
 
 let partnerRows: PartnerRow[] = [];
 
-async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE, expand = true) {
+async function setup(
+  hub = 'YUL', cities: () => Promise<unknown> = async () => FIXTURE_CITIES_FILE, expand = true,
+  partnersFetch: () => Promise<unknown> = async () => ({ v: 1, rows: partnerRows }),
+) {
   const storage = new MemoryStorage();
   storage.setItem('ac.prefs.v1', JSON.stringify({ hub }));
   TestBed.configureTestingModule({
@@ -29,7 +32,7 @@ async function setup(hub = 'YUL', cities: () => Promise<unknown> = async () => F
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
       { provide: CITIES_FETCH, useValue: cities },
-      { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: partnerRows }) },
+      { provide: PARTNERS_FETCH, useValue: partnersFetch },
     ],
   });
   const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -191,6 +194,60 @@ describe('SearchCardComponent', () => {
     await a.setDate('[data-ret]', '');
     await a.search();
     expect(a.nav).toHaveBeenCalledWith(['/search', 'YUL', 'SEZ'], { queryParams: expect.objectContaining({ dep: '2026-10-07' }) });
+  });
+
+  it('Seychelles without dates sends the first day that has a routing, not today', async () => {
+    // Sundays only: Air Canada's Friday AC400 + AC56 lands in Dubai Saturday, EK705 leaves Sunday 02:40.
+    partnerRows = [{ ...EK705('2026-10-01'), days: '7' }];
+    const a = await setup();
+    await a.choose('to', 'sez');
+    await a.setDate('[data-ret]', '');
+    await a.search();
+    expect(a.nav).toHaveBeenCalledWith(['/search', 'YUL', 'SEZ'], { queryParams: expect.objectContaining({ dep: '2026-10-09' }) });
+  });
+
+  it('Go is disabled while partners.json loads, ignores a second press, and opens the results when it is in', async () => {
+    partnerRows = [EK705('2026-10-01')];
+    let release!: () => void;
+    const fetch = vi.fn(() => new Promise<unknown>(resolve => { release = () => resolve({ v: 1, rows: partnerRows }); }));
+    const a = await setup('YUL', undefined, true, fetch);
+    await a.choose('to', 'sez');
+    await a.setDate('[data-ret]', '');
+    const go = a.el.querySelector<HTMLButtonElement>('[data-search-go]')!;
+    go.click();
+    await a.settle();
+    expect(go.disabled).toBe(true);
+    expect(go.getAttribute('aria-busy')).toBe('true');
+    go.click();
+    a.fixture.componentInstance['search']();
+    await a.settle();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(a.nav).not.toHaveBeenCalled();
+    release();
+    await new Promise(r => setTimeout(r, 5));
+    await a.settle();
+    expect(a.nav).toHaveBeenCalledTimes(1);
+    expect(a.nav.mock.calls[0][0]).toEqual(['/search', 'YUL', 'SEZ']);
+  });
+
+  it('Go waits at most 4 seconds for partners.json, then falls back to Reach', async () => {
+    const a = await setup('YUL', undefined, true, () => new Promise<unknown>(() => {}));
+    await a.choose('to', 'sez');
+    await a.setDate('[data-dep]', '2026-12-14');
+    await a.setDate('[data-ret]', '');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      a.el.querySelector<HTMLButtonElement>('[data-search-go]')!.click();
+      await vi.advanceTimersByTimeAsync(3900);
+      expect(a.nav).not.toHaveBeenCalled();
+      expect(a.el.querySelector<HTMLButtonElement>('[data-search-go]')!.disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    await new Promise(r => setTimeout(r, 5));
+    await a.settle();
+    expect(a.nav.mock.calls[0][0][0]).toBe('/reach');
   });
 
   it('Seychelles keeps Reach when no partner file is available', async () => {

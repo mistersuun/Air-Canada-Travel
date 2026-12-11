@@ -30,6 +30,8 @@ export interface PartnerRow {
   carrier: string;
   carrierName: string;
   alliance: PartnerAlliance;
+  /** Airline group when it is not an alliance ('Lufthansa Group': Discover, Edelweiss); shown as text. */
+  group?: string;
   no: string;
   from: string;
   to: string;
@@ -59,6 +61,7 @@ export interface PartnerFile {
 export interface PartnerInfo {
   carrierName: string;
   alliance: PartnerAlliance;
+  group?: string | null;
   codeshares: string[];
   source: PartnerSource;
   checked: string;
@@ -76,6 +79,7 @@ export function rowProblem(r: unknown): string | null {
   if (!/^[A-Z0-9]{2}$/.test(str('carrier'))) return 'carrier';
   if (!str('carrierName')) return 'carrierName';
   if (!ALLIANCES.includes(str('alliance'))) return 'alliance';
+  if (o['group'] !== undefined && !(typeof o['group'] === 'string' && o['group'].trim())) return 'group';
   if (!new RegExp(`^${str('carrier')}\\d{1,4}$`).test(str('no'))) return 'no';
   if (!IATA.test(str('from'))) return 'from';
   if (!IATA.test(str('to')) || str('to') === str('from')) return 'to';
@@ -124,7 +128,7 @@ export function partnerLeg(r: PartnerRow, dateKey: string): RouteLeg {
   const depUtc = toUtcMs(dateKey, r.dep, airportTz(r.from));
   const arrDateKey = addDays(dateKey, r.arrDay);
   const arrUtc = toUtcMs(arrDateKey, r.arr, airportTz(r.to));
-  const info: PartnerInfo = { carrierName: r.carrierName, alliance: r.alliance, codeshares: r.codeshares ?? [], source: r.source, checked: r.checked };
+  const info: PartnerInfo = { carrierName: r.carrierName, alliance: r.alliance, group: r.group ?? null, codeshares: r.codeshares ?? [], source: r.source, checked: r.checked };
   return {
     flightNumber: r.no, origin: r.from, dest: r.to, dateKey, depLocal: r.dep, arrLocal: r.arr, arrDateKey, depUtc, arrUtc,
     arrDayOffset: r.arrDay, durationMin: Math.round((arrUtc - depUtc) / MINUTE_MS), aircraft: null, estimated: false,

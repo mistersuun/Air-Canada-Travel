@@ -218,25 +218,6 @@
    "confidence": "medium"
   },
   {
-   "carrier": "AF",
-   "carrierName": "Air France",
-   "alliance": "skyteam",
-   "no": "AF1776",
-   "from": "CDG",
-   "to": "RAK",
-   "days": "123456",
-   "dep": "18:50",
-   "arr": "21:15",
-   "arrDay": 0,
-   "aircraft": "Airbus A320",
-   "source": {
-    "name": "FlightStats",
-    "url": "https://www.flightstats.com/v2/flight-tracker/AF/1776"
-   },
-   "checked": "2026-12-10",
-   "confidence": "medium"
-  },
-  {
    "carrier": "LH",
    "carrierName": "Lufthansa",
    "alliance": "star",
@@ -370,6 +351,139 @@
     "url": "https://www.flightstats.com/v2/flight-tracker/SQ/468"
    },
    "checked": "2026-12-10",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "4Y",
+   "carrierName": "Discover Airlines",
+   "alliance": "none",
+   "group": "Lufthansa Group",
+   "no": "4Y156",
+   "from": "FRA",
+   "to": "SEZ",
+   "days": "27",
+   "dep": "21:45",
+   "arr": "10:25",
+   "arrDay": 1,
+   "aircraft": "Airbus A330-300",
+   "codeshares": [
+    "LH4542",
+    "LX9342",
+    "OS8437",
+    "SN5647"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/4Y/156"
+   },
+   "checked": "2026-12-11",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "WK",
+   "carrierName": "Edelweiss",
+   "alliance": "none",
+   "group": "Lufthansa Group",
+   "no": "WK78",
+   "from": "ZRH",
+   "to": "SEZ",
+   "days": "6",
+   "dep": "22:30",
+   "arr": "10:55",
+   "arrDay": 1,
+   "aircraft": "Airbus A340-300",
+   "codeshares": [
+    "LX8078",
+    "LH4530"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/LX/8078"
+   },
+   "checked": "2026-12-11",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "4Y",
+   "carrierName": "Discover Airlines",
+   "alliance": "none",
+   "group": "Lufthansa Group",
+   "no": "4Y152",
+   "from": "FRA",
+   "to": "MRU",
+   "days": "5",
+   "dep": "16:20",
+   "arr": "06:45",
+   "arrDay": 1,
+   "aircraft": "Airbus A330-300",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/4Y/152"
+   },
+   "checked": "2026-12-11",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "WK",
+   "carrierName": "Edelweiss",
+   "alliance": "none",
+   "group": "Lufthansa Group",
+   "no": "WK70",
+   "from": "ZRH",
+   "to": "MRU",
+   "days": "24",
+   "dep": "18:00",
+   "arr": "07:55",
+   "arrDay": 1,
+   "aircraft": "Airbus A340-300",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/LX/8070"
+   },
+   "checked": "2026-12-11",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "DE",
+   "carrierName": "Condor",
+   "alliance": "none",
+   "no": "DE2320",
+   "from": "FRA",
+   "to": "MLE",
+   "days": "2346",
+   "dep": "20:00",
+   "arr": "10:00",
+   "arrDay": 1,
+   "aircraft": "Airbus A330-900neo",
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/DE/2320"
+   },
+   "checked": "2026-12-11",
+   "confidence": "medium"
+  },
+  {
+   "carrier": "WK",
+   "carrierName": "Edelweiss",
+   "alliance": "none",
+   "group": "Lufthansa Group",
+   "no": "WK66",
+   "from": "ZRH",
+   "to": "MLE",
+   "days": "346",
+   "dep": "18:15",
+   "arr": "08:00",
+   "arrDay": 1,
+   "aircraft": "Airbus A340-300",
+   "codeshares": [
+    "LX8066",
+    "LH4526"
+   ],
+   "source": {
+    "name": "FlightStats",
+    "url": "https://www.flightstats.com/v2/flight-tracker/LX/8066"
+   },
+   "checked": "2026-12-11",
    "confidence": "medium"
   }
  ]

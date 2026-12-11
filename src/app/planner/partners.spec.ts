@@ -3,12 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getOriginCodes, resetScheduleSource, setScheduleSource } from '../data/schedule-index';
 import { rec, route } from '../data/testing/schedule-fixtures';
 import { airportTz, hasKnownTz } from '../utils/airports';
+import { greatCircleKm } from '../utils/geo';
 import { addDays, diffDays, isValidTimeZone, todayKey } from '../utils/time';
 import {
   PARTNER_VALID_DAYS, decodePartners, installPartners, partnerDestinations, partnerLeg, partnerLegs, rowProblem, rowValidOn, rowsInto, validUntil,
   type PartnerFile, type PartnerRow,
 } from './partners';
-import { PARTNER_MAX_LAYOVER, findRoutes, minConnectFor, resetRouteMemo } from './route-finder';
+import { PARTNER_MAX_LAYOVER, airportPos, findRoutes, minConnectFor, resetRouteMemo } from './route-finder';
 
 afterEach(() => {
   installPartners(null);
@@ -46,6 +47,47 @@ describe('public/data/partners.json', () => {
         expect(isValidTimeZone(airportTz(c)), c).toBe(true);
       }
     }
+  });
+
+  it('has block times that fit the distance at the real time zones (a wrong offset or a typo shows up here)', () => {
+    for (const r of raw.rows) {
+      // A mid-winter date inside every row's window (1 Jan 2027, a Friday: before any March clock change).
+      const leg = partnerLeg(r, '2027-01-01');
+      const km = greatCircleKm(airportPos(r.from)!, airportPos(r.to)!);
+      const lo = (km / 950) * 60 + 20;
+      const hi = (km / 520) * 60 + 70;
+      expect(leg.durationMin, `${r.no} ${r.from}-${r.to} ${r.dep}→${r.arr}: ${leg.durationMin} min over ${Math.round(km)} km`).toBeGreaterThan(lo);
+      expect(leg.durationMin, `${r.no} ${r.from}-${r.to}: ${leg.durationMin} min over ${Math.round(km)} km`).toBeLessThan(hi);
+    }
+  });
+
+  it('leaves out the rows that were not confirmed (AF1776 CDG-RAK: implausible times, Morocco changes offset for Ramadan)', () => {
+    const nos = raw.rows.map(r => r.no);
+    expect(nos).not.toContain('AF1776');
+    expect(raw.rows.some(r => r.to === 'RAK')).toBe(false);
+    for (const no of ['DE2302', 'BA61']) expect(nos).not.toContain(no);
+  });
+
+  it('lists the Lufthansa Group airlines as a group, not an alliance, with the days FlightStats showed', () => {
+    const by = (no: string) => raw.rows.find(r => r.no === no)!;
+    for (const no of ['4Y156', 'WK78', '4Y152', 'WK70', 'WK66']) {
+      expect(by(no).group, no).toBe('Lufthansa Group');
+      expect(by(no).alliance, no).toBe('none');
+    }
+    expect(by('DE2320').group).toBeUndefined();
+    expect(by('4Y156')).toMatchObject({ from: 'FRA', to: 'SEZ', days: '27', dep: '21:45', arr: '10:25', arrDay: 1, codeshares: ['LH4542', 'LX9342', 'OS8437', 'SN5647'] });
+    expect(by('WK78')).toMatchObject({ from: 'ZRH', to: 'SEZ', days: '6', dep: '22:30', arr: '10:55', arrDay: 1 });
+    expect(by('4Y152')).toMatchObject({ from: 'FRA', to: 'MRU', days: '5', dep: '16:20', arr: '06:45', arrDay: 1 });
+    expect(by('WK70')).toMatchObject({ from: 'ZRH', to: 'MRU', days: '24', dep: '18:00', arr: '07:55', arrDay: 1 });
+    expect(by('DE2320')).toMatchObject({ from: 'FRA', to: 'MLE', days: '2346', dep: '20:00', arr: '10:00', arrDay: 1 });
+    expect(by('WK66')).toMatchObject({ from: 'ZRH', to: 'MLE', days: '346', dep: '18:15', arr: '08:00', arrDay: 1 });
+  });
+
+  it('rejects a group that is not text', () => {
+    const r = raw.rows[0];
+    expect(rowProblem({ ...r, group: '' })).toBe('group');
+    expect(rowProblem({ ...r, group: 4 })).toBe('group');
+    expect(rowProblem({ ...r, group: 'Lufthansa Group' })).toBeNull();
   });
 
   it('has no duplicate flight on the same pair', () => {

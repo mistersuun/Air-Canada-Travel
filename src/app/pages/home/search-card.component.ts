@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { getCoverage, getDestinationCodes, getOriginCodes } from '../../data/schedule-index';
 import { partnerDestinations } from '../../planner/partners';
@@ -69,7 +69,7 @@ import { SearchDraftService } from './search-draft.service';
         }
         <div class="sc__err" aria-live="assertive">@if (error(); as e) { <p class="ui-sub" data-search-error>{{ e }}</p> }</div>
         <div class="sc__go">
-          <button type="submit" class="ui-btn ui-btn--dark ui-btn--block" data-search-go [disabled]="busy()">{{ t('home.find.search') }}</button>
+          <button type="submit" class="ui-btn ui-btn--dark ui-btn--block" data-search-go [disabled]="busy()" [attr.aria-busy]="busy() ? 'true' : null">{{ t('home.find.search') }}</button>
           <button type="button" class="ui-btn ui-btn--ghost sc__x" data-search-close (click)="collapse()">{{ t('home.find.close') }}</button>
         </div>
       }
@@ -122,6 +122,7 @@ export class SearchCardComponent {
   private readonly partners = inject(PartnersService);
   private readonly draft = inject(SearchDraftService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private gone = false;
 
   protected readonly t = t;
   protected readonly calendarPath = calendarPath;
@@ -146,6 +147,7 @@ export class SearchCardComponent {
   ]);
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => { this.gone = true; });
     // Dates kept from an earlier visit that have since passed are dropped.
     const today = this.state.todayKey();
     if (this.dep() && this.dep() < today) {
@@ -262,15 +264,28 @@ export class SearchCardComponent {
     if (picked) this.draft.from.set({ choice: picked.choice, hub });
   }
 
-  protected search(e?: Event, partnersTried = false): void {
+  protected search(e?: Event): void {
     e?.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
-    // Partner flights decide between results and Reach for an airport Air Canada does not fly to: wait for the file once.
+    // Partner flights decide between results and Reach for an airport Air Canada does not fly to: wait for the file
+    // (at most PARTNERS_WAIT_MS; then Reach, which loads it itself), with the button disabled meanwhile.
     const to = this.to()?.code ?? '';
-    if (!partnersTried && to && !isHub(to) && !findDestination(to) && this.partners.status() !== 'ready') {
-      void this.partners.ensureLoaded().then(() => this.search(undefined, true));
+    if (to && !isHub(to) && !findDestination(to) && this.partners.status() !== 'ready') {
+      this.busy.set(true);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, PARTNERS_WAIT_MS); });
+      void Promise.race([this.partners.ensureLoaded(this.partners.status() === 'error'), limit]).then(() => {
+        clearTimeout(timer);
+        this.busy.set(false);
+        if (!this.gone) this.run();
+      });
       return;
     }
+    this.run();
+  }
+
+  private run(): void {
     const d = this.decision();
     switch (d.kind) {
       case 'unknown':
@@ -290,7 +305,9 @@ export class SearchCardComponent {
         }
         if (isHub(d.from)) this.useHub(d.from);
         this.open.set(false);
-        const dep = d.dep ?? todayKey(airportTz(d.from), this.state.nowMs());
+        const today = todayKey(airportTz(d.from), this.state.nowMs());
+        // No dates and a To only partner flights reach: the first day with a routing, not a day that has none.
+        const dep = d.dep ?? (!getOriginCodes(d.to).length ? firstRoutableDay(d.from, d.to, today) : null) ?? today;
         void this.router.navigate(searchPath(d.from, d.to), {
           queryParams: { ...this.state.globalParams(), dep, ...(d.ret ? { ret: d.ret } : {}) },
         });
@@ -354,6 +371,17 @@ export class SearchCardComponent {
 
 /** How many days ahead a Search without dates looks for a partner routing. */
 const PARTNER_LOOKAHEAD_DAYS = 14;
+/** How long Go waits for partners.json before it falls back to Reach. */
+export const PARTNERS_WAIT_MS = 4000;
+
+/** The first of the next PARTNER_LOOKAHEAD_DAYS + 1 days (from `today`) on which the finder finds an itinerary; null when none. */
+export function firstRoutableDay(from: string, to: string, today: string): string | null {
+  for (let i = 0; i <= PARTNER_LOOKAHEAD_DAYS; i++) {
+    const k = addDays(today, i);
+    if (findRoutes(from, to, k).length > 0) return k;
+  }
+  return null;
+}
 
 /**
  * True when the route finder reaches `to` from `from`: on `dep` when given,
@@ -366,7 +394,5 @@ export function routable(from: string, to: string, dep: string | null, today?: s
   if (getOriginCodes(to).length) return dep ? findRoutes(from, to, dep).length > 0 : true;
   if (!partnerDestinations().includes(to)) return false;
   if (dep) return findRoutes(from, to, dep).length > 0;
-  const start = today ?? todayKey(airportTz(from));
-  for (let i = 0; i <= PARTNER_LOOKAHEAD_DAYS; i++) if (findRoutes(from, to, addDays(start, i)).length > 0) return true;
-  return false;
+  return firstRoutableDay(from, to, today ?? todayKey(airportTz(from))) !== null;
 }

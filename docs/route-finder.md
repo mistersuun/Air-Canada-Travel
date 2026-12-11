@@ -176,12 +176,28 @@ times, who lists them and when they were checked. No prices, no odds.
 |---|---|
 | `carrier`, `carrierName`, `no` | IATA code, name for the page, flight number (starts with the carrier) |
 | `alliance` | `none`, `star`, `skyteam` or `oneworld` (the page shows a chip for the three alliances) |
+| `group` | optional airline group that is not an alliance (`Lufthansa Group`: Discover, Edelweiss, which are not Star Alliance members); shown as a text chip |
 | `from` | the gateway: an airport **Air Canada flies to** (a spec fails otherwise) |
 | `to` | the place Air Canada does not fly to |
-| `days` | ISO weekdays it operates, Mon = 1 … Sun = 7. Only **confirmed** days are listed: the research saw Mon-Sat and could not confirm Sunday |
+| `days` | ISO weekdays it operates, Mon = 1 … Sun = 7. Only **confirmed** days are listed (the first rows were seen Mon-Sat and Sunday could not be confirmed; the Lufthansa Group and Condor rows list the days FlightStats showed) |
 | `dep`, `arr`, `arrDay` | `HH:MM` local at each airport; `arrDay` = local arrival date minus departure date |
 | `codeshares` | other numbers it is sold under ("Also sold as AC7618") |
 | `source` | who lists the time (`name`, https `url`), `checked` the day it was looked up, `confidence` low / medium / high |
+
+Only rows with a confirmed flight number, confirmed days and confirmed times
+are listed; a row with a "?" in any of them is left out (Condor DE2302 FRA-SEZ:
+contradictory sources, flagged cancelled; BA61 LHR-MLE: low confidence;
+Discover FRA-MLE: no times).
+
+**Fixed local times and offset changes.** A row stores one local departure and
+arrival time. That holds only while neither airport changes its UTC offset
+inside the validity window (the EU moves clocks on the last Sunday of March,
+after the window of rows checked in December; Morocco suspends DST for
+Ramadan). A destination that changes offset mid-window makes the stored local
+time wrong by an hour on the far side of the change: re-check such a row
+before extending its window. `AF1776` CDG-RAK was removed for this reason (its
+times were implausible at the real offsets and Morocco's Ramadan change falls
+inside the window) until it is re-checked; RAK stays in the airport table.
 
 Time zones come from the app's airport data (`utils/airports`; the partner
 airports are in `EXTRA_AIRPORTS` with a zone and a position).
@@ -220,11 +236,22 @@ and destination pages use `findItineraries`, never this network.
   alliance chip, the codeshare line, and the source line with a link to the
   source.
 - **Home**: a To that Air Canada does not fly to goes to /search/{from}/{to}
-  when the engine finds an itinerary that day (any of the next 14 days without
-  dates), else to Reach.
+  when the engine finds an itinerary that day (without dates: the first of the
+  next 14 days that has one, and that is the `dep` sent), else to Reach. Go is
+  disabled while partners.json loads and waits at most 4 s before Reach.
 - **Reach**: with no Air Canada gateway within 900 km but a partner flight into
   an airport within 150 km of the place, a card "Partner flights reach Victoria
-  (SEZ) from Dubai (Emirates)" with a button to the results.
+  (SEZ) from Dubai (Emirates)" with a button to the results, **only when the
+  route finder reaches the place from the hub on the search day or the nearest
+  day within 3 (the button opens that day)**. Otherwise an information line
+  states the airline's flight and that Air Canada has no flight to the gateway
+  on that date, with no button. While partners.json loads Reach shows a
+  loading line (no empty card first); when it failed, a retry.
+- **/search** waits on partners.json (skeleton) only when To is not an Air
+  Canada destination or is a partner destination; an Air Canada route paints at
+  once. A failed file shows "Partner flights could not be loaded" with Retry,
+  never "no routing". Past `checked + 90 days` the empty state says the partner
+  times are listed up to a date and need re-checking.
 
 Direction: the rows are **into** the places Air Canada does not fly to. A way
 home (/search/SEZ/YUL) has no partner legs yet.

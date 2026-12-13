@@ -187,6 +187,8 @@ test.describe('partner flights at 375px', () => {
     await pinClock(page);
     await search(page, { text: 'Seychelles', code: 'SEZ' }, dep!);
     await expect(page).toHaveURL(/\/reach\/gn-\d+/);
+    // A place only partner flights reach still gets Things to do (from the partner airport's file).
+    await expect(page.locator('[data-reach-things]').getByRole('heading', { name: 'Things to do in Victoria' })).toBeVisible();
     // Air Canada has no flight to Dubai in the schedules: the facts, no button, no claim.
     const info = page.locator('[data-partner-info]');
     await expect(info).toHaveText('Emirates lists a flight from Dubai to Victoria (SEZ). Air Canada has no flight to Dubai on this date in our schedules.');

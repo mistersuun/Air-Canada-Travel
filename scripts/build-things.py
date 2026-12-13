@@ -17,7 +17,7 @@ ratings, no ranking of our own.
 
 Usage:
   python3 scripts/build-things.py [--only LIS,SEZ] [--limit N] [--out-dir DIR] [--today YYYY-MM-DD]
-                                  [--no-osm] [--pause SECONDS]
+                                  [--no-osm] [--pause SECONDS] [--clean-existing]
 
 A destination whose fetch fails keeps its previous file (never deleted). A file whose content did not
 change apart from asOf is left alone. Stdlib only; pure functions are unit-tested in
@@ -54,6 +54,10 @@ MAX_SEE, MAX_DO, MAX_OSM = 12, 8, 10
 MIN_WV = 6              # below this many Wikivoyage items, OpenStreetMap complements
 MAX_SUBPAGES = 4
 MAX_TEXT = 220
+MIN_TEXT = 20           # shorter descriptions are fragments ("Baseball", "Theater."), not shown
+NEAR_M = 120            # places this close with a shared name word are one place
+FAR_KM = 200            # a listing further than this from the destination keeps its name but loses its coordinates
+CITY_KM = 80            # an article whose listings sit further than this from the destination is another city
 MAX_BYTES = 25_000
 OSM_RADIUS_M = 15_000
 PAUSE_S = 1.5
@@ -222,18 +226,84 @@ def clean_wikitext(s: str) -> str:
     return s
 
 
+def _paren_problem(s: str) -> int | None:
+    """Index of the first unmatched ( or ) in s, or None when the parentheses are balanced."""
+    stack: list[int] = []
+    for i, c in enumerate(s):
+        if c == "(":
+            stack.append(i)
+        elif c == ")":
+            if not stack:
+                return i
+            stack.pop()
+    return stack[0] if stack else None
+
+
+def fix_parens(s: str) -> str:
+    """s with balanced parentheses: cut at the last sentence end that keeps them balanced, else before the first
+    unmatched "(" (with an ellipsis); '' when nothing sensible is left."""
+    s = s.strip()
+    bad = _paren_problem(s)
+    if bad is None:
+        return s
+    if s[bad] == ")":      # a closing bracket with no opener: the text starts mid-thought
+        return ""
+    head = s[:bad]
+    ends = [m.end() for m in re.finditer(r"[.!?…](?=\s|$)", head)]
+    for e in reversed(ends):
+        if e >= MIN_TEXT and _paren_problem(head[:e]) is None:
+            return head[:e].strip()
+    head = head.rstrip(" ,;:-")
+    if len(head) < MIN_TEXT:
+        return ""
+    return head if head[-1] in ".!?…" else head + "…"
+
+
 def truncate_sentence(s: str, limit: int = MAX_TEXT) -> str:
-    """At most `limit` characters, cut at a sentence end when there is one past half the limit."""
+    """At most `limit` characters, cut at a sentence end when there is one past a quarter of the limit;
+    parentheses stay balanced."""
     s = s.strip()
     if len(s) <= limit:
-        return s
+        return fix_parens(s)
     cut = s[:limit]
     ends = [m.end() for m in re.finditer(r"[.!?…](?=\s|$)", cut)]
     ends = [e for e in ends if e >= limit * 0.25]
+    for e in reversed(ends):          # the last sentence end that keeps the parentheses balanced
+        if _paren_problem(cut[:e]) is None:
+            return cut[:e].strip()
     if ends:
-        return cut[:ends[-1]].strip()
+        return fix_parens(cut[:ends[-1]].strip())
     sp = cut.rfind(" ")
-    return (cut[:sp] if sp > limit * 0.5 else cut).rstrip(" ,;:-") + "…"
+    return fix_parens((cut[:sp] if sp > limit * 0.5 else cut).rstrip(" ,;:-") + "…")
+
+
+# Facts only, no prices, no contact details: sentences with a money amount or a phone number are dropped.
+_SYM = (r"US\$|CA\$|CAD\$|C\$|A\$|AU\$|NZ\$|HK\$|S\$|R\$|MX\$|\$|€|£|¥|₹|₩|฿|₱|₫|₪|zł|CHF|Rs\.?|"
+        r"CAD|USD|EUR|GBP|MXN|JPY|INR|AUD|NZD|THB|CNY|RMB|KRW|BRL|COP|CLP|ARS|PEN|DOP|CRC|SEK|NOK|DKK|CZK|HUF|PLN|"
+        r"TRY|ZAR|AED|SGD|HKD|IDR|MYR|PHP|VND|LKR|NPR|MUR|SCR|MVR|KES|TZS|XCD|BBD|JMD|TTD|BSD|AWG|BMD|KYD|HNL|ISK|RON")
+_WORD = r"dollars?|euros?|pounds?|pesos?|yen|yuan|francs?|rupees?|baht|reais|kron(?:e|er|a)|zloty|forint|dirhams?|shillings?|rand|cents?|centimes?|livres?"
+MONEY = re.compile(rf"(?:(?:{_SYM})\s?\d)|(?:\d[\d.,]*\s?(?:k\s?)?(?:[$€£¥₹₩฿₱₫₪]|(?:{_SYM})(?![A-Za-z])|(?:{_WORD})\b))", re.I)
+PHONE = re.compile(r"\b(?:mobile|mob|tel|tél|telephone|téléphone|phone|fax|cell|whatsapp)\b\s*[:.#]?\s*[+(\d]|\+?\d[\d ().-]{7,}\d", re.I)
+SOCIAL = re.compile(r"^https://(?:[a-z0-9-]+\.)*(?:facebook\.com|instagram\.com|fb\.com|fb\.me|fb\.watch)(?:[/?#]|$)", re.I)
+
+
+def sentences(s: str) -> list[str]:
+    return [x for x in re.split(r"(?<=[.!?…])\s+", s.strip()) if x]
+
+
+def drop_unwanted_sentences(s: str) -> str:
+    """Without the sentences that hold a money amount or a phone number."""
+    return " ".join(x for x in sentences(s) if not MONEY.search(x) and not PHONE.search(x))
+
+
+def clean_text(s: str | None, limit: int = MAX_TEXT) -> str:
+    """The description to publish ('' when it is not worth showing): no money amounts or phone numbers, cut at a
+    sentence end with balanced parentheses, at least MIN_TEXT characters, not starting mid-sentence."""
+    s = drop_unwanted_sentences(re.sub(r"\s+", " ", s or "").strip())
+    s = truncate_sentence(s, limit)
+    if len(s) < MIN_TEXT or s[0].islower() or MONEY.search(s) or PHONE.search(s):
+        return ""
+    return s
 
 
 def num(v: str | None, lo: float, hi: float) -> float | None:
@@ -245,8 +315,9 @@ def num(v: str | None, lo: float, hi: float) -> float | None:
 
 
 def https_only(url: str | None) -> str | None:
+    """An https link that is not a social-media page (facts only: the official site, not a Facebook page)."""
     u = (url or "").strip()
-    if not u.lower().startswith("https://") or " " in u or "<" in u or len(u) > 200:
+    if not u.lower().startswith("https://") or " " in u or "<" in u or len(u) > 200 or SOCIAL.match(u):
         return None
     return u
 
@@ -278,7 +349,7 @@ def parse_listings(wikitext: str) -> list[dict]:
         name = clean_wikitext(p.get("name") or p.get("nom") or "")
         if not name or len(name) > 90:
             continue
-        text = truncate_sentence(clean_wikitext(p.get("content") or p.get("description") or ""))
+        text = clean_text(clean_wikitext(p.get("content") or p.get("description") or ""))
         out.append({
             "kind": kind, "name": name,
             "alt": clean_wikitext(p.get("alt") or ""),
@@ -346,13 +417,143 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
 
 
 def norm_name(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s.casefold())
+    s = unicodedata.normalize("NFKD", s.casefold().replace("œ", "oe").replace("æ", "ae").replace("ø", "o").replace("ß", "ss"))
     return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in s if not unicodedata.combining(c))).strip()
 
 
 def score(it: dict) -> int:
     return (3 if it.get("lat") is not None else 0) + (3 if it.get("text") else 0) + \
            (2 if it.get("wikidata") else 0) + (1 if it.get("url") else 0)
+
+
+GENERIC = set("""the of de la le les des du del della di da do el los las and et y a an in at on to by for with
+museum musee museu museo museums park parc parque church eglise igreja iglesia cathedral national nationale nacional
+centre center centro gallery galerie garden gardens jardin jardins square place plaza praca old saint san santa st
+sainte grand grande great city ville town house maison casa hall tower tour torre bridge pont ponte monument
+beach plage playa praia island ile isla historic historique site memorial zoo theatre theater teatro cinema hotel casino
+library bibliotheque cafe restaurant club bar stadium stade arena mosque mosquee market marche walk tours""".split())
+
+
+def name_tokens(s: str) -> set[str]:
+    return {t for t in norm_name(s).split() if len(t) >= 4 and t not in GENERIC}
+
+
+def share_token(a: str, b: str) -> bool:
+    """True when two names share a significant word (accents and case ignored; a shared five-letter stem counts)."""
+    ta, tb = name_tokens(a), name_tokens(b)
+    if ta & tb:
+        return True
+    return any(x[:5] == y[:5] and len(x) >= 5 and len(y) >= 5 for x in ta for y in tb)
+
+
+def same_place_names(a: str, b: str, ignore: frozenset[str] | set[str] = frozenset()) -> bool:
+    """Names of one place: the same significant words, or all of the words of the shorter name (at least two)
+    in the longer one (stems of six letters; `ignore` holds the destination's own name, which says nothing)."""
+    ta = {t[:6] for t in name_tokens(a)}
+    tb = {t[:6] for t in name_tokens(b)}
+    if not (ta & tb) - ignore:
+        return False
+    small, big = sorted((ta, tb), key=len)
+    return small == big or (small < big and len(small) >= 2)
+
+
+def name_overlap(a: str, b: str) -> bool:
+    """Two names of the same thing in two languages: they share a word or one holds the other."""
+    na, nb = norm_name(a), norm_name(b)
+    return bool(na and nb and (na == nb or na in nb or nb in na or share_token(a, b)))
+
+
+def has_latin(s: str) -> bool:
+    return any(c.isalpha() and "LATIN" in unicodedata.name(c, "") for c in s)
+
+
+def far_km(it: dict, dest: dict) -> float | None:
+    if it.get("lat") is None or it.get("lon") is None:
+        return None
+    return haversine_m(dest["lat"], dest["lon"], it["lat"], it["lon"]) / 1000
+
+
+def _rank(it: dict) -> tuple:
+    """Which of two near-duplicates to keep: with text, then from Wikivoyage, then the richer one."""
+    return (1 if it.get("text") else 0, 1 if it.get("src", "wikivoyage") == "wikivoyage" else 0, score(it))
+
+
+def clean_items(items: list[dict], dest: dict | None = None, countries: set[str] | frozenset[str] = frozenset()) -> list[dict]:
+    """The publishing rules for a list of items (listings, output items, or an old file's items), idempotent:
+    descriptions without prices or phone numbers, no social-media links, coordinates dropped when >FAR_KM from the
+    destination, OpenStreetMap junk names dropped, near-duplicates merged. French text must belong to the item."""
+    out: list[dict] = []
+    for it in items:
+        it = dict(it)
+        for k in ("text", "textFr"):
+            if k in it:
+                v = clean_text(it[k])
+                if v:
+                    it[k] = v
+                else:
+                    it.pop(k)
+        if it.get("url") and not https_only(it["url"]):
+            it.pop("url")
+        if dest and (km := far_km(it, dest)) is not None and km > FAR_KM:
+            it.pop("lat", None)
+            it.pop("lon", None)
+        if it.get("lat") is None:
+            it.pop("lat", None)
+            it.pop("lon", None)
+        # French name/text of another place (a weak match): drop them rather than show a mismatch
+        if (it.get("nameFr") or it.get("textFr")) and it.get("src", "wikivoyage") == "wikivoyage" and not it.get("wikidata"):
+            if it.get("nameFr") and not name_overlap(it["name"], it["nameFr"]):
+                it.pop("nameFr", None)
+                it.pop("textFr", None)
+        if it.get("src") == "osm":
+            if junk_osm_name(it["name"], countries):
+                continue
+        out.append(it)
+    # non-Latin names next to a Latin-named place within NEAR_M are the same place
+    pos = [i for i in out if i.get("lat") is not None]
+    out = [i for i in out if has_latin(i["name"]) or not any(
+        j is not i and has_latin(j["name"]) and haversine_m(i["lat"], i["lon"], j["lat"], j["lon"]) <= NEAR_M
+        for j in pos if i.get("lat") is not None)]
+    # near-duplicates: within NEAR_M and the significant words of one name all in the other, or the same kind and name
+    keep: list[dict] = []
+    ignore = {t[:6] for t in name_tokens(dest["city"] + " " + dest.get("country", ""))} if dest else set()
+    for it in sorted(out, key=lambda i: tuple(-x for x in _rank(i))):   # stable: the best of each group first
+        dup = False
+        for k in keep:
+            if it["kind"] == k["kind"] and norm_name(it["name"]) == norm_name(k["name"]):
+                dup = True
+            elif it.get("lat") is not None and k.get("lat") is not None and \
+                    haversine_m(it["lat"], it["lon"], k["lat"], k["lon"]) <= NEAR_M and same_place_names(it["name"], k["name"], ignore):
+                dup = True
+            if dup:
+                if not k.get("url") and it.get("url"):
+                    k["url"] = it["url"]
+                break
+        if not dup:
+            keep.append(it)
+    order = {id(i): n for n, i in enumerate(out)}
+    return sorted(keep, key=lambda i: order[id(i)])
+
+
+_COUNTRIES: set[str] | None = None
+
+
+def country_names() -> set[str]:
+    """Normalised English country names (airports.json): an OpenStreetMap place named only 'Portugal' is junk."""
+    global _COUNTRIES
+    if _COUNTRIES is None:
+        try:
+            a = json.loads(AIRPORTS_JSON.read_text(encoding="utf-8"))
+            i = a["cols"].index("country")
+            _COUNTRIES = {norm_name(r[i]) for r in a["rows"] if r[i]}
+        except (OSError, ValueError, KeyError):
+            _COUNTRIES = set()
+    return _COUNTRIES
+
+
+def junk_osm_name(name: str, countries: set[str] | frozenset[str]) -> bool:
+    n = norm_name(name)
+    return not name.strip() or "booking" in n or (bool(n) and n in countries)
 
 
 def dedupe(items: list[dict]) -> list[dict]:
@@ -380,7 +581,8 @@ def select(items: list[dict], max_see: int = MAX_SEE, max_do: int = MAX_DO) -> l
 
 
 def attach_french(en: list[dict], fr: list[dict]) -> None:
-    """Sets nameFr/textFr on English items matched by Wikidata id, coordinates (<=150 m) or name."""
+    """Sets nameFr/textFr on English items matched by Wikidata id, or by coordinates (<=150 m) together with a name
+    that shares a word, or by the same name. A weaker match is left out: no French beats the wrong French."""
     used: set[int] = set()
     for it in en:
         match = None
@@ -390,10 +592,10 @@ def attach_french(en: list[dict], fr: list[dict]) -> None:
             if it.get("wikidata") and f.get("wikidata") == it["wikidata"]:
                 match = idx
                 break
+            if it.get("wikidata") and f.get("wikidata") and f["wikidata"] != it["wikidata"]:
+                continue
             if it.get("lat") is not None and f.get("lat") is not None and \
-                    haversine_m(it["lat"], it["lon"], f["lat"], f["lon"]) <= 150 and \
-                    (norm_name(it["name"]) in norm_name(f["name"]) or norm_name(f["name"]) in norm_name(it["name"])
-                     or it.get("wikidata") is None):
+                    haversine_m(it["lat"], it["lon"], f["lat"], f["lon"]) <= 150 and name_overlap(it["name"], f["name"]):
                 match = idx
                 break
             if norm_name(it["name"]) == norm_name(f["name"]):
@@ -407,6 +609,8 @@ def attach_french(en: list[dict], fr: list[dict]) -> None:
             it["nameFr"] = f["name"]
         if f.get("text"):
             it["textFr"] = f["text"]
+        if f["name"] or f.get("text"):
+            it["_frpage"] = f.get("_page")
 
 
 def to_output_item(it: dict, src: str) -> dict:
@@ -421,6 +625,9 @@ def to_output_item(it: dict, src: str) -> dict:
         if it.get(k):
             o[k] = it[k]
     o["src"] = src
+    for k in ("_page", "_frpage"):   # which article the item came from (internal; the sources are derived from it)
+        if it.get(k):
+            o[k] = it[k]
     return o
 
 
@@ -435,13 +642,14 @@ def overpass_query(lat: float, lon: float, radius: int = OSM_RADIUS_M) -> str:
             "); out center tags 500;")
 
 
-def parse_osm(resp: dict, lat: float, lon: float, limit: int = MAX_OSM) -> list[dict]:
-    """Items from an Overpass response, those tagged wikidata/wikipedia first, then the nearest."""
+def parse_osm(resp: dict, lat: float, lon: float, limit: int = MAX_OSM, countries: set[str] | frozenset[str] = frozenset()) -> list[dict]:
+    """Items from an Overpass response, those tagged wikidata/wikipedia first, then the nearest. Junk names
+    (a booking site, a bare country name) are skipped."""
     found = []
     for el in resp.get("elements", []):
         tags = el.get("tags") or {}
         name = re.sub(r"\s+", " ", (tags.get("name") or "").strip())
-        if not name or len(name) > 90:
+        if not name or len(name) > 90 or junk_osm_name(name, countries):
             continue
         pos = el if "lat" in el else el.get("center") or {}
         if "lat" not in pos or "lon" not in pos:
@@ -565,6 +773,33 @@ def wikidata_for_title(http: Http, title: str) -> tuple[str | None, str | None]:
     return sl.get("title"), label
 
 
+def median(xs: list[float]) -> float:
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def article_center(wikitext: str, listings: list[dict]) -> tuple[float, float] | None:
+    """Where an article is: its {{geo|lat|lon}} when it has one, else the median of its listings' coordinates
+    (needs three of them); None when it cannot be told."""
+    m = re.search(r"\{\{\s*geo\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(-?\d+(?:\.\d+)?)", wikitext or "", re.I)
+    if m:
+        return float(m.group(1)), float(m.group(2))
+    pts = [(it["lat"], it["lon"]) for it in listings if it.get("lat") is not None and it.get("lon") is not None]
+    if len(pts) < 3:
+        return None
+    return median([p[0] for p in pts]), median([p[1] for p in pts])
+
+
+def is_this_city(center: tuple[float, float] | None, dest: dict, code: str = "") -> bool:
+    """False when the article is about another place of the same name (Hamilton, Ontario for Bermuda's Hamilton):
+    its centre is further than CITY_KM (150 for the islands and regions of TITLE_OVERRIDES) from the destination."""
+    if center is None:
+        return True
+    limit = 150 if code in TITLE_OVERRIDES else CITY_KM
+    return haversine_m(dest["lat"], dest["lon"], center[0], center[1]) / 1000 <= limit
+
+
 def gather_wikivoyage(http: Http, lang: str, candidates: list[str], log=print) -> dict | None | bool:
     """{title, revid, listings[], pages[{title,revid}]} for the article and a few district sub-articles."""
     got = resolve_article(http, lang, candidates)
@@ -587,7 +822,8 @@ def gather_wikivoyage(http: Http, lang: str, candidates: list[str], log=print) -
                 if found:
                     listings += [dict(it, _page=s) for it in found]
                     pages.append({"title": s, "revid": sp["revid"]})
-    return {"title": title, "revid": pg["revid"], "listings": listings, "pages": pages}
+    return {"title": title, "revid": pg["revid"], "listings": listings, "pages": pages,
+            "center": article_center(pg["text"], listings)}
 
 
 _DEAD_ENDPOINTS: dict[str, int] = {}
@@ -629,45 +865,73 @@ def source_entry(lang: str, title: str, revid: int | None) -> dict:
     return s
 
 
-def build_document(code: str, en: dict | None, fr: dict | None, osm: list[dict], today: date) -> dict | None:
-    """The per-destination file, or None when there is nothing to show."""
+def build_document(code: str, en: dict | None, fr: dict | None, osm: list[dict], today: date,
+                   dest: dict | None = None) -> dict | None:
+    """The per-destination file, or None when there is nothing to show. A Wikivoyage article is listed as a source
+    only when at least one published item came from it."""
+    countries = country_names()
     items: list[dict] = []
-    sources: list[dict] = []
     if en:
-        picked = select(en["listings"])
+        listings = clean_items(en["listings"], dest, countries)
+        picked = select(listings)
         if fr:
-            attach_french(picked, fr["listings"])
+            attach_french(picked, clean_items(fr["listings"], dest, countries))
         items = [to_output_item(it, "wikivoyage") for it in picked]
-        used_pages = {it["_page"] for it in picked}
-        for pg in en["pages"]:
-            if pg["title"] in used_pages or pg["title"] == en["title"]:
-                sources.append(source_entry("en", pg["title"], pg["revid"]))
-        if fr:
-            fr_used = {m["_page"] for m in fr["listings"]}
-            for pg in fr["pages"]:
-                if pg["title"] == fr["title"] or pg["title"] in fr_used:
-                    if any(i.get("textFr") or i.get("nameFr") for i in items):
-                        sources.append(source_entry("fr", pg["title"], pg["revid"]))
     if len(items) < MIN_WV and osm:
         have = [(norm_name(i["name"]), i.get("lat"), i.get("lon")) for i in items]
-        for o in osm:
-            if len(items) >= len(have) + MAX_OSM or sum(1 for i in items if i["src"] == "osm") >= MAX_OSM:
+        for o in clean_items([dict(x, src="osm") for x in osm], dest, countries):
+            if sum(1 for i in items if i["src"] == "osm") >= MAX_OSM:
                 break
             if any(n == norm_name(o["name"]) or (la is not None and haversine_m(la, lo, o["lat"], o["lon"]) < 150)
                    for n, la, lo in have):
                 continue
             items.append(to_output_item(o, "osm"))
+    items = clean_items(items, dest, countries)   # across both sources: near-duplicates, non-Latin twins
     if not items:
         return None
+    doc = shrink({"v": 1, "code": code, "asOf": today.isoformat(), "items": items, "sources": []})
+    doc["sources"] = derive_sources(doc["items"], en, fr)
+    doc["items"] = public(doc)["items"]
+    return doc
+
+
+def derive_sources(items: list[dict], en: dict | None, fr: dict | None) -> list[dict]:
+    """Credits for exactly the articles the items came from, then OpenStreetMap when an item did."""
+    sources: list[dict] = []
+    for lang, g, key in (("en", en, "_page"), ("fr", fr, "_frpage")):
+        if not g:
+            continue
+        used = {i.get(key) for i in items if i["src"] == "wikivoyage" and i.get(key)}
+        for pg in g["pages"]:
+            if pg["title"] in used:
+                sources.append(source_entry(lang, pg["title"], pg["revid"]))
     if any(i["src"] == "osm" for i in items):
-        sources.append({"name": "OpenStreetMap", "licence": "ODbL",
-                        "url": "https://www.openstreetmap.org/copyright"})
-    doc = {"v": 1, "code": code, "asOf": today.isoformat(), "items": items, "sources": sources}
-    return shrink(doc)
+        sources.append({"name": "OpenStreetMap", "licence": "ODbL", "url": "https://www.openstreetmap.org/copyright"})
+    return sources
+
+
+def prune_sources(doc: dict) -> dict:
+    """For a file built before sources followed the items: no Wikivoyage credit without a Wikivoyage item, no French
+    article without a French name or text on one, no OpenStreetMap credit without an OpenStreetMap item."""
+    wv = [i for i in doc["items"] if i["src"] == "wikivoyage"]
+    has_fr = any(i.get("textFr") or i.get("nameFr") for i in wv)
+    keep = []
+    for s_ in doc["sources"]:
+        if s_["name"] == "Wikivoyage" and (not wv or (s_.get("lang") == "fr" and not has_fr)):
+            continue
+        if s_["name"] == "OpenStreetMap" and not any(i["src"] == "osm" for i in doc["items"]):
+            continue
+        keep.append(s_)
+    return dict(doc, sources=keep)
+
+
+def public(doc: dict) -> dict:
+    """The document without the internal bookkeeping keys (leading underscore) of its items."""
+    return dict(doc, items=[{k: v for k, v in i.items() if not k.startswith("_")} for i in doc["items"]])
 
 
 def encode(doc: dict) -> str:
-    return json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n"
+    return json.dumps(public(doc), ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
 def shrink(doc: dict) -> dict:
@@ -688,23 +952,96 @@ def build_one(http: Http, dest: dict, today: date, use_osm: bool = True, log=pri
     en = gather_wikivoyage(http, "en", cands, log)
     if en is False:
         return False
+    if en and not is_this_city(en.get("center"), dest, code):
+        log(f"  {code} {city}: Wikivoyage article '{en['title']}' is another place; using OpenStreetMap")
+        en = None
     fr = None
     if en:
         fr_title, fr_label = wikidata_for_title(http, en["title"])
         fr_c = [c for c in dict.fromkeys([fr_title, fr_label, en["title"]]) if c]
         fr = gather_wikivoyage(http, "fr", fr_c, log)
-        if fr is False:
+        if fr is False or (fr and not is_this_city(fr.get("center"), dest, code)):
             fr = None   # French is a bonus: English text is shown instead
     osm: list[dict] = []
-    n_wv = len(select(en["listings"])) if en else 0
+    n_wv = len(select(clean_items(en["listings"], dest, country_names()))) if en else 0
     if use_osm and n_wv < MIN_WV:
         resp = query_overpass(http, dest["lat"], dest["lon"])
         if resp is None and not en:
             return False
-        osm = parse_osm(resp, dest["lat"], dest["lon"]) if resp else []
+        osm = parse_osm(resp, dest["lat"], dest["lon"], countries=country_names()) if resp else []
         if resp is None and (not en or not select(en["listings"])):
             return False   # nothing from either source because Overpass did not answer: not "no things"
-    return build_document(code, en, fr, osm, today)
+    return build_document(code, en, fr, osm, today, dest)
+
+
+def page_of_item(it: dict, lang: str, by_page: dict[str, list[dict]]) -> str | None:
+    """The first article of `by_page` ({title: listings}) that lists the item: by name, and for French by the French
+    name or the French text. None when no article does."""
+    if lang == "en":
+        want = {norm_name(it["name"])}
+    else:
+        want = {norm_name(x) for x in (it.get("nameFr"), it["name"]) if x}
+    text = norm_name(it.get("textFr") or "") if lang == "fr" else ""
+    for title, listings in by_page.items():
+        for l in listings:
+            if norm_name(l["name"]) in want or (text and text == norm_name(clean_text(l.get("text") or ""))):
+                return title
+    return None
+
+
+def reattribute(doc: dict, http: Http, log=print) -> dict | None:
+    """For a file built before items knew their article: reads its Wikivoyage articles again (one request per
+    language) and keeps as sources only those that list at least one item. None when it cannot be told."""
+    wv = [s for s in doc["sources"] if s["name"] == "Wikivoyage"]
+    keep: list[dict] = [s for s in doc["sources"] if s["name"] != "Wikivoyage"]
+    for lang in ("en", "fr"):
+        srcs = [s for s in wv if s.get("lang") == lang]
+        if not srcs:
+            continue
+        pages = export_pages(http, lang, [s["title"] for s in srcs])
+        if pages is None:
+            return None
+        by_page = {t: parse_listings(pg["text"]) for t, pg in ((s["title"], pages.get(s["title"])) for s in srcs) if pg}
+        if len(by_page) != len(srcs):
+            return None
+        items = [i for i in doc["items"] if i["src"] == "wikivoyage" and (lang == "en" or i.get("nameFr") or i.get("textFr"))]
+        used = {page_of_item(i, lang, by_page) for i in items}
+        if sum(1 for i in items if page_of_item(i, lang, by_page) is None) > len(items) / 2:
+            return None          # the article changed too much to tell
+        for s in srcs:
+            if s["title"] in used:
+                keep.append(s)
+            else:
+                log(f"    {doc['code']}: no item from {lang} article {s['title']}: credit dropped")
+    keep.sort(key=lambda s: (s["name"] != "Wikivoyage", s.get("lang") == "fr"))
+    return dict(doc, sources=keep)
+
+
+def clean_existing(out_dir: pathlib.Path, dests: dict[str, dict], only: str = "", http: Http | None = None, log=print) -> int:
+    """Rewrites the files of out_dir with the same rules a fresh build applies (no network, asOf kept)."""
+    changed = 0
+    for path in sorted(out_dir.glob("*.json")):
+        code = path.stem
+        if only and code not in only.split(","):
+            continue
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        before = encode(doc)
+        dest = dests.get(code)
+        doc["items"] = clean_items(doc["items"], dest, country_names())
+        doc = prune_sources(doc)
+        if http and any(x["name"] == "Wikivoyage" for x in doc["sources"]):
+            doc = reattribute(doc, http, log) or log(f"  {code}: could not tell which articles gave items; sources kept") or doc
+        center = article_center("", [i for i in doc["items"] if i["src"] == "wikivoyage"])
+        if dest and doc["items"] and any(i["src"] == "wikivoyage" for i in doc["items"]) and not is_this_city(center, dest, code):
+            log(f"  {code}: Wikivoyage items centre {center} is far from {dest['city']}: rebuild it with the network")
+        if not doc["items"]:
+            log(f"  {code}: nothing left, file kept as it was")
+            continue
+        if encode(doc) != before:
+            path.write_text(encode(doc), encoding="utf-8")
+            changed += 1
+    log(f"cleaned {changed} files")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -717,7 +1054,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-existing", action="store_true", help="leave destinations that already have a file (resume a run)")
     ap.add_argument("--shard", default="", help="I/N: only every N-th destination, starting at I (0-based), to run several in parallel")
     ap.add_argument("--pause", type=float, default=PAUSE_S)
+    ap.add_argument("--reattribute", action="store_true",
+                    help="with --clean-existing: also read each file's Wikivoyage articles once to credit only those that list an item")
+    ap.add_argument("--clean-existing", action="store_true",
+                    help="no network: apply today's publishing rules to the files already in --out-dir")
     args = ap.parse_args(argv)
+    if args.clean_existing:
+        return clean_existing(args.out_dir, {d["code"]: d for d in all_destinations()}, args.only, Http(args.pause) if args.reattribute else None)
     today = date.fromisoformat(args.today) if args.today else datetime.now(timezone.utc).date()
 
     dests = all_destinations()

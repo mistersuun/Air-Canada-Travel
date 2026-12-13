@@ -4,11 +4,12 @@ import { seedOnboarded, watchErrors } from './helpers';
 
 /**
  * Things to do (wave 4) at phone width: public/data/things/<CODE>.json, built from Wikivoyage and OpenStreetMap,
- * shown on the destination page (Map tab, under Essentials) with its sources credited. The expected names come from
+ * shown on the destination page (Map tab, above Essentials, with a chip near the top) with every Wikivoyage article it uses credited (and
+ * a link to its history), and on the Reach page of a served city and of a place only partner flights reach. The expected names come from
  * the file, so a quarterly rebuild does not break the test.
  */
 interface Item { kind: string; name: string; nameFr?: string; text?: string; textFr?: string; lat?: number; url?: string }
-interface Doc { items: Item[]; sources: { name: string; lang?: string }[] }
+interface Doc { items: Item[]; sources: { name: string; lang?: string; title?: string }[] }
 
 const PHONE = { width: 375, height: 812 };
 const lis = JSON.parse(readFileSync('public/data/things/LIS.json', 'utf8')) as Doc;
@@ -31,10 +32,20 @@ test.describe('in English', () => {
     const credit = sec.locator('[data-things-credit]');
     await expect(credit).toContainText('Wikivoyage');
     await expect(credit).toContainText('CC BY-SA 4.0');
-    await expect(credit.locator('[data-credit-wv]')).toHaveAttribute('href', /^https:\/\/en\.wikivoyage\.org\/wiki\//);
+    await expect(credit).toContainText('Descriptions shortened and lightly edited from Wikivoyage');
+    const enSources = lis.sources.filter(x => x.name === 'Wikivoyage' && x.lang === 'en');
+    await expect(credit.locator('[data-credit-wv]')).toHaveCount(enSources.length);
+    await expect(credit.locator('[data-credit-wv]').first()).toHaveText(enSources[0].title!);
+    await expect(credit.locator('[data-credit-wv]').first()).toHaveAttribute('href', /^https:\/\/en\.wikivoyage\.org\/wiki\//);
+    await expect(credit.locator('[data-credit-history]').first()).toHaveAttribute('href', /^https:\/\/en\.wikivoyage\.org\/wiki\/.*\?action=history$/);
 
-    const withText = rows.locator('.it__b').first();
+    // "Read more" exists only where the two-line description is really cut off.
+    const clamped = await rows.locator('.it__t').evaluateAll(els => els.map(e => e.scrollHeight > e.clientHeight + 1));
+    await expect(rows.locator('[data-thing-expand]')).toHaveCount(clamped.filter(Boolean).length);
+    const withText = rows.locator('[data-thing-expand]').first();
     await expect(withText).toHaveAttribute('aria-expanded', 'false');
+    const target = await withText.getAttribute('aria-controls');
+    await expect(page.locator(`#${target}`)).toHaveCount(1);
     await withText.click();
     await expect(withText).toHaveAttribute('aria-expanded', 'true');
 
@@ -49,6 +60,33 @@ test.describe('in English', () => {
     await sec.locator('[data-things-kinds] button', { hasText: 'All' }).click();
     await sec.locator('[data-things-more]').click();
     await expect(rows).toHaveCount(Math.min(16, lis.items.length));
+    expect(problems).toEqual([]);
+  });
+
+  test('the Things to do chip at the top opens the Map tab and brings the card into view', async ({ page }) => {
+    await seedOnboarded(page);
+    await page.goto('/to/LIS');
+    const chip = page.locator('[data-things-chip]');
+    await expect(chip).toBeVisible();
+    expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await chip.click();
+    await expect(page).toHaveURL(/tab=map/);
+    const sec = page.locator('[data-things-section]');
+    await expect(sec).toBeVisible();
+    await expect(sec.getByRole('heading', { name: 'Things to do in Lisbon' })).toBeInViewport();
+  });
+
+  test('Reach shows the Things to do card for a served city (Lisbon) and for a place only partner flights reach (Victoria, Seychelles)', async ({ page }) => {
+    await seedOnboarded(page);
+    const problems = await watchErrors(page);
+    await page.goto('/reach/gn-2267057');                               // Lisbon: Air Canada flies there
+    await expect(page.locator('[data-reach-things]').getByRole('heading', { name: 'Things to do in Lisbon' })).toBeVisible();
+    await expect(page.locator('[data-reach-things] [data-thing]').first()).toBeVisible();
+    await page.goto('/reach/gn-241131');                                // Victoria, Seychelles: Emirates and Discover via Dubai / Frankfurt
+    const card = page.locator('[data-reach-things]');
+    await expect(card.getByRole('heading', { name: 'Things to do in Victoria' })).toBeVisible();
+    await expect(card.locator('[data-thing]').first()).toBeVisible();
+    await expect(card.locator('[data-credit-osm]')).toBeVisible();
     expect(problems).toEqual([]);
   });
 
@@ -68,7 +106,7 @@ test.describe('in French', () => {
     const problems = await watchErrors(page);
     await page.goto('/to/LIS?tab=map');
     const sec = page.locator('[data-things-section]');
-    await expect(sec.getByRole('heading', { name: 'À voir et à faire à Lisbon' })).toBeVisible();
+    await expect(sec.getByRole('heading', { name: 'À voir et à faire à Lisbonne' })).toBeVisible();
     const shown = lis.items.slice(0, 8);
     const first = shown.find(i => i.textFr)!;
     const frName = first.nameFr ?? first.name;
@@ -77,8 +115,10 @@ test.describe('in French', () => {
     await expect(sec.locator('.it__t', { hasText: textFr }).first()).toBeVisible();
     if (shown.some(i => i.text && !i.textFr)) await expect(sec.locator('.it__en').first()).toHaveText('(en anglais)');
     const credit = (await sec.locator('[data-things-credit]').innerText()).replace(NBSP, ' ');
-    expect(credit).toContain('Source : Wikivoyage');
-    await expect(sec.locator('[data-credit-wv]')).toHaveAttribute('href', /^https:\/\/fr\.wikivoyage\.org\/wiki\//);
+    expect(credit).toContain('Descriptions abrégées et légèrement modifiées à partir de Wikivoyage');
+    expect(credit).toContain('Source : articles Wikivoyage :');
+    expect(credit).toContain('historique');
+    await expect(sec.locator('[data-credit-wv][href*="fr.wikivoyage.org"]').first()).toBeVisible();
     expect(problems).toEqual([]);
   });
 });

@@ -111,10 +111,62 @@ export function shownItem(it: ThingItem): { name: string; text: string; inEnglis
   };
 }
 
-/** The Wikivoyage article to credit: the main article in the UI language when it contributed, else the English one. */
-export function mainWikivoyage(doc: ThingsDoc): ThingSource | null {
-  const wv = doc.sources.filter(s => s.name === 'Wikivoyage' && s.url);
-  return (locale() === 'fr' ? wv.find(s => s.lang === 'fr') : undefined) ?? wv.find(s => s.lang === 'en') ?? wv[0] ?? null;
+export interface WikivoyageCredit {
+  lang: 'en' | 'fr';
+  title: string;
+  url: string;
+  /** The article's page history, where its authors are listed (CC BY-SA 4.0 attribution). */
+  history: string;
+  licence: string;
+}
+
+/** `?action=history` of a Wikivoyage article URL. */
+export function historyUrl(url: string): string {
+  return url + (url.includes('?') ? '&' : '?') + 'action=history';
+}
+
+/**
+ * The Wikivoyage articles to credit for what is shown: every English article the file lists (the names and any
+ * English text come from them) and, in French, every French article too. In French, English articles are credited
+ * only while an English description is still shown (`englishShown`).
+ */
+export function wikivoyageCredits(doc: ThingsDoc, englishShown = true): WikivoyageCredit[] {
+  const fr = locale() === 'fr';
+  const out: WikivoyageCredit[] = [];
+  for (const s of doc.sources) {
+    if (s.name !== 'Wikivoyage' || !s.url) continue;
+    const lang = s.lang === 'fr' ? 'fr' : 'en';
+    if (lang === 'fr' && !fr) continue;
+    if (lang === 'en' && fr && !englishShown && doc.sources.some(x => x.name === 'Wikivoyage' && x.lang === 'fr')) continue;
+    out.push({ lang, title: s.title ?? s.url, url: s.url, history: historyUrl(s.url), licence: s.licence });
+  }
+  return out;
+}
+
+/** True when the file has a Wikivoyage item (so the "shortened and edited" notice applies). */
+export function hasWikivoyageItems(doc: ThingsDoc): boolean {
+  return doc.items.some(i => i.src === 'wikivoyage');
+}
+
+const stripArticleTitle = (title: string): string => title.split('/')[0].replace(/\s*\(.*\)\s*$/, '').trim();
+const plain = (v: string): string => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The place name for the heading: in French, the French Wikivoyage title of the article when `place` is the English
+ * name of that same article (Lisbon -> Lisbonne), else `place` as given (the app's own French names, such as
+ * airportDisplayName, are passed in by the pages that have them).
+ */
+export function placeInLanguage(doc: ThingsDoc | null, place: string): string {
+  if (!doc || !place || locale() !== 'fr') return place;
+  const wv = doc.sources.filter(s => s.name === 'Wikivoyage' && s.title);
+  const en = wv.find(s => s.lang === 'en');
+  const fr = wv.find(s => s.lang === 'fr');
+  return en && fr && plain(stripArticleTitle(en.title!)) === plain(place) ? stripArticleTitle(fr.title!) || place : place;
+}
+
+/** Whether a file can exist for a code (so a card may offer to load it). */
+export function hasThingsFile(code: string): boolean {
+  return HAS_FILE.has(code.toUpperCase());
 }
 
 export function thingsUrl(code: string): string {

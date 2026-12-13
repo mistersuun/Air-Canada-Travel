@@ -152,6 +152,7 @@ export const places: Translation<typeof en> = {
   'places.credit.thingsA': 'Les lieux et les descriptions de chaque page de destination proviennent de',
   'places.credit.thingsB': 'contributeurs,',
   'places.credit.thingsC': 'lieux complémentaires\u00a0:',
+  'places.credit.thingsE': 'Les descriptions sont abrégées et légèrement modifiées à partir de Wikivoyage; chaque carte renvoie aux articles utilisés et à leur historique, où figurent les auteurs.',
   'places.credit.thingsD': 'Faits tels qu\'ils y sont listés, avec la date; aucune note.',
   'places.credit.entry': "Conditions d'entrée :",
   'places.credit.entryA': 'compilées par',

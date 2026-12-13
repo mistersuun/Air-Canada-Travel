@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedOnboarded, watchErrors } from './helpers';
+import { firstOperatingDate, seedOnboarded, watchErrors } from './helpers';
 
 /**
  * Home's From / To / Dates search at phone width: airport-code and country
@@ -186,7 +186,9 @@ test.describe('search card at 375px', () => {
 
   test('a hub → destination leg opens its flight page', async ({ page }) => {
     await seedOnboarded(page);
-    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    // LIS is reached through YYZ, which does not fly there every day: take a day it does.
+    const dep = firstOperatingDate('YYZ-LIS', addDaysKey(new Date().toISOString().slice(0, 10), 14));
+    test.skip(!dep, 'YYZ-LIS has no flight from two weeks out to the end of the published schedules');
     await page.goto(`/search/YVR/LIS?dep=${dep}`);
     const link = page.locator('[data-leg-link]').first();
     await expect(link).toBeVisible();
@@ -225,7 +227,9 @@ test.describe('search card at 375px', () => {
   test('a day with only roundabout routings lists them under "Longer routings": AKL to HNL', async ({ page }) => {
     const problems = await watchErrors(page);
     await seedOnboarded(page);
-    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 30);
+    // AKL-YVR flies Mon/Wed/Fri/Sun in seasonal date ranges, not every day: take the first day from two weeks out that it runs.
+    const dep = firstOperatingDate('AKL-YVR', addDaysKey(new Date().toISOString().slice(0, 10), 14));
+    test.skip(!dep, 'AKL-YVR has no flight from two weeks out to the end of the published schedules; the "Longer routings" case needs one');
     await page.goto(`/search/AKL/HNL?dep=${dep}`);
     await expect(page.locator('[data-empty="none"]')).toContainText('No routing with up to 4 Air Canada flights AKL → HNL');
     await expect(page.locator('[data-longer-note]')).toContainText('Longer routings: these go well out of the way');

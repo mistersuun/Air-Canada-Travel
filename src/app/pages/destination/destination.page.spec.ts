@@ -443,7 +443,7 @@ describe('DestinationPage', () => {
     expect(state.selectedDateKey()).toBe('2027-06-02');
   });
 
-  it('shows Things to do under Essentials, with the sources credited, and says so when there is no list', async () => {
+  it('shows Things to do above Essentials, with the sources credited, and says so when there is no list', async () => {
     vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => THINGS_FIXTURE }));
     await render('LHR');
     await fixture.whenStable();
@@ -452,7 +452,31 @@ describe('DestinationPage', () => {
     expect(sec.querySelector('h2')!.textContent).toBe('Things to do in London');
     expect(sec.querySelectorAll('[data-thing]')).toHaveLength(4);
     expect(sec.querySelector('[data-things-credit]')!.textContent).toContain('Wikivoyage');
-    expect(el.querySelector('.ess')!.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('.ess')!.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(el.querySelector('.mapc')!.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has a Things to do chip near the top that brings the card into view, and none when there is no list', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => THINGS_FIXTURE }));
+    await render('LHR');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const chip = el.querySelector<HTMLButtonElement>('[data-things-chip]')!;
+    expect(chip.textContent!.replace(/\s+/g, ' ').trim()).toBe('Things to do ↓');
+    expect(el.querySelector('.head')!.contains(chip)).toBe(true);
+    const scroll = vi.fn();
+    (el.querySelector('#things') as HTMLElement).scrollIntoView = scroll;
+    chip.click();
+    await new Promise(r => setTimeout(r, 60));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no Things to do chip when the file is missing', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => null }));
+    await render('LHR');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-things-chip]')).toBeNull();
   });
 
   it('says there is no list when the file is missing', async () => {

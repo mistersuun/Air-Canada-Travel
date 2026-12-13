@@ -95,10 +95,10 @@ describe('DestinationPage in French', () => {
     const { el, text } = await render('LHR');
     await new Promise(r => setTimeout(r, 0));
     const sec = el.querySelector('[data-things-section]')!;
-    expect(sec.querySelector('h2')!.textContent).toBe('À voir et à faire à London');
+    expect(sec.querySelector('h2')!.textContent).toBe('À voir et à faire à Londres');
     expect(text('[data-things-section] [data-thing]')).toContain('Vieux fort');
     expect(text('[data-things-section]')).toContain('Un fort de pierre.');
     expect(text('[data-things-section]')).toContain('Church (en anglais)Quiet church.');
-    expect(text('[data-things-credit]')).toContain('Source : Wikivoyage');
+    expect(text('[data-things-credit]').replace(/[\u00a0\u202f]/g, ' ')).toContain('Source : articles Wikivoyage :');
   });
 });

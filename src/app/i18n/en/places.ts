@@ -152,6 +152,7 @@ export const places = {
   'places.credit.thingsA': 'The places and descriptions on each destination page are from',
   'places.credit.thingsB': 'contributors,',
   'places.credit.thingsC': 'with places from',
+  'places.credit.thingsE': 'Descriptions are shortened and lightly edited from Wikivoyage; each card links the articles it uses and their page histories, where the authors are listed.',
   'places.credit.thingsD': 'Facts as listed there, with the date; no ratings.',
   'places.credit.entry': 'Entry listings:',
   'places.credit.entryA': 'compiled by',

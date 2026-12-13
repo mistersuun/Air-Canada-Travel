@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 
 /** Collects console errors, page errors and CSP violations for the lifetime of a page. */
@@ -74,4 +75,26 @@ export async function planRoundTrip(page: Page, code: string, dep: string, ret?:
   await expect(page.getByRole('region', { name: /^(Your round trip|Votre aller-retour)$/ })).toBeVisible();
   const url = new URL(page.url());
   return url.pathname + url.search;
+}
+
+/** `key` (YYYY-MM-DD) plus `n` days, as YYYY-MM-DD (UTC). */
+export function addDaysKey(key: string, n: number): string {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The first date from `from` (inclusive) to the end of the published schedules on which `route` (e.g. 'AKL-YVR')
+ * has a flight, read from public/data/schedules.json (rows: [from, to, 'M-W-F-U' day mask, ...]); null when there
+ * is none, so a test can skip with a clear message instead of failing when the timetable moves on.
+ */
+export function firstOperatingDate(route: string, from: string, schedulesJson = 'public/data/schedules.json'): string | null {
+  const data = JSON.parse(readFileSync(schedulesJson, 'utf8')) as { meta: { coverageTo: string }; routes: Record<string, string[][]> };
+  const rows = data.routes[route] ?? [];
+  for (let key = from; key <= data.meta.coverageTo; key = addDaysKey(key, 1)) {
+    const dow = (new Date(`${key}T12:00:00Z`).getUTCDay() + 6) % 7;   // Monday = 0 (the mask is M T W T F S U)
+    if (rows.some(r => key >= r[0] && key <= r[1] && r[2][dow] !== '-')) return key;
+  }
+  return null;
 }

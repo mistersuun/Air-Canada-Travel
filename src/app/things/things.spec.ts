@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { setLocale } from '../i18n/locale';
 import { DESTINATIONS } from '../data/destinations';
 import { THINGS_FIXTURE } from './testing/things-fixture';
-import { THINGS_FETCH, ThingsService, decodeThings, mainWikivoyage, mapUrl, shownItem, thingsUrl } from './things';
+import { THINGS_FETCH, ThingsService, decodeThings, hasThingsFile, historyUrl, mapUrl, placeInLanguage, shownItem, thingsUrl, wikivoyageCredits } from './things';
 
 describe('decodeThings', () => {
   it('keeps what is valid and drops the rest', () => {
@@ -40,9 +40,38 @@ describe('helpers', () => {
     expect(shownItem(d.items[0])).toEqual({ name: 'Vieux fort', text: 'Un fort de pierre.', inEnglish: false });
     expect(shownItem(d.items[1])).toEqual({ name: 'Church', text: 'Quiet church.', inEnglish: true });
     expect(shownItem(d.items[2]).inEnglish).toBe(false);   // no text at all: no marker
-    expect(mainWikivoyage(d)?.lang).toBe('fr');
     setLocale('en');
-    expect(mainWikivoyage(d)?.lang).toBe('en');
+  });
+
+  it('credits each Wikivoyage article used, with its history for the authors', () => {
+    const d = decodeThings(THINGS_FIXTURE, 'TST')!;
+    expect(wikivoyageCredits(d).map(c => [c.lang, c.title, c.url, c.history])).toEqual([
+      ['en', 'Testville', 'https://en.wikivoyage.org/wiki/Testville', 'https://en.wikivoyage.org/wiki/Testville?action=history'],
+    ]);
+    setLocale('fr');
+    expect(wikivoyageCredits(d).map(c => c.lang)).toEqual(['en', 'fr']);          // English text is shown too
+    expect(wikivoyageCredits(d, false).map(c => c.lang)).toEqual(['fr']);          // only French shown
+    setLocale('en');
+    expect(historyUrl('https://x.example/w/index.php?title=A')).toBe('https://x.example/w/index.php?title=A&action=history');
+  });
+
+  it('names the place as the French article does when it is that article', () => {
+    const d = decodeThings({ ...THINGS_FIXTURE, sources: [
+      { name: 'Wikivoyage', lang: 'en', title: 'Lisbon', url: 'https://en.wikivoyage.org/wiki/Lisbon', licence: 'CC BY-SA 4.0' },
+      { name: 'Wikivoyage', lang: 'fr', title: 'Lisbonne', url: 'https://fr.wikivoyage.org/wiki/Lisbonne', licence: 'CC BY-SA 4.0' },
+    ] }, 'LIS')!;
+    expect(placeInLanguage(d, 'Lisbon')).toBe('Lisbon');
+    setLocale('fr');
+    expect(placeInLanguage(d, 'Lisbon')).toBe('Lisbonne');
+    expect(placeInLanguage(d, 'Somewhere else')).toBe('Somewhere else');
+    expect(placeInLanguage(null, 'Lisbon')).toBe('Lisbon');
+    setLocale('en');
+  });
+
+  it('knows which codes can have a file', () => {
+    expect(hasThingsFile('lis')).toBe(true);
+    expect(hasThingsFile('SEZ')).toBe(true);
+    expect(hasThingsFile('YUL')).toBe(false);
   });
 });
 

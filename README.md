@@ -54,6 +54,7 @@ The app reads small JSON files from `public/data/`, built by Python scripts in `
 | `holidays.json` | Public holidays (Nager.Date), this year and next | `build-holidays.py` | `update-reference-data.yml` |
 | `ground.json` | Train and bus timetables from open GTFS feeds (corridors to airports) | `build-ground.py` | `update-ground.yml`, 1st and 15th, 05:00 |
 | `airport-hotels.json` | Hotels near each hub and gateway airport (OpenStreetMap, ODbL) | `build-airport-hotels.py` | `update-airport-hotels.yml`, quarterly (3rd of Jan/Apr/Jul/Oct), 04:00 |
+| `things/<CODE>.json` | Things to do per destination (Wikivoyage EN/FR, CC BY-SA 4.0; OpenStreetMap, ODbL, where Wikivoyage has few) | `build-things.py` | `update-things.yml`, quarterly (10th of Jan/Apr/Jul/Oct), 05:00 |
 | `climate.json` | Typical monthly weather per destination and hub (Open-Meteo ERA5, CC BY 4.0) | `build-climate.py` | `update-climate.yml`, yearly (2 Sep), 05:17 |
 | `cities.json` | City list for places search | `build-cities.py` | manual |
 | `land-110m.json` | World outline for the map (Natural Earth, via topojson) | n/a | static |

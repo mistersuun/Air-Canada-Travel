@@ -152,6 +152,9 @@ describe('reach model', () => {
   });
 });
 
+import { THINGS_FIXTURE } from '../../things/testing/things-fixture';
+import { THINGS_FETCH } from '../../things/things';
+
 let partnerRows: PartnerRow[] = [];
 
 function configure(store = new MemoryStorage(), ground: unknown = null) {
@@ -169,6 +172,7 @@ function configure(store = new MemoryStorage(), ground: unknown = null) {
       { provide: CITIES_FETCH, useValue: async () => FIXTURE_CITIES_FILE },
       { provide: GROUND_FETCH, useValue: async () => structuredClone(ground) },
       { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: partnerRows }) },
+      { provide: THINGS_FETCH, useValue: async (c: string) => (c === 'SEZ' ? THINGS_FIXTURE : null) },
     ],
   });
 }
@@ -204,6 +208,18 @@ describe('ReachPage partner flights', () => {
     // The usual "nothing near" card is still there, and no loading line is left.
     expect(text(el)).toContain('No AC airport found near Victoria');
     expect(el.querySelector('[data-partner-loading]')).toBeNull();
+  });
+
+  it('shows Things to do for the partner airport, when there is a file for it', async () => {
+    partnerRows = [BA2063];
+    configure();
+    const h = await RouterTestingHarness.create();
+    await h.navigateByUrl(URL);
+    await settle(h);
+    const card = h.routeNativeElement!.querySelector('[data-reach-things]')!;
+    expect(card).not.toBeNull();
+    expect(card.querySelector('h2')!.textContent).toBe('Things to do in Victoria');
+    expect(card.querySelectorAll('[data-thing]')).toHaveLength(4);
   });
 
   it('links the nearest day with a routing, and says which day that is', async () => {

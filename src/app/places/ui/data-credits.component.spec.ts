@@ -18,6 +18,19 @@ describe('DataCreditsComponent', () => {
     expect(links.map(a => a.href)).toContain('https://creativecommons.org/licenses/by/4.0/');
   });
 
+  it('credits Wikivoyage (CC BY-SA 4.0) and OpenStreetMap (ODbL) for Things to do', () => {
+    const f = TestBed.createComponent(DataCreditsComponent);
+    f.detectChanges();
+    const li = (f.nativeElement as HTMLElement).querySelector('[data-things-credit]')!;
+    const text = li.textContent!.replace(/\s+/g, ' ').trim();
+    expect(text).toContain('Things to do The places and descriptions on each destination page are from Wikivoyage (contributors, CC BY-SA 4.0)');
+    expect(text).toContain('OpenStreetMap contributors (ODbL 1.0)');
+    expect([...li.querySelectorAll('a')].map(a => a.href)).toEqual([
+      'https://www.wikivoyage.org/', 'https://creativecommons.org/licenses/by-sa/4.0/',
+      'https://www.openstreetmap.org/copyright', 'https://opendatacommons.org/licenses/odbl/1-0/',
+    ]);
+  });
+
   afterEach(() => resetRouteNetworkSource());
 
   it('credits the route list to Wikipedia (CC BY-SA 4.0) and OurAirports, with the checked date', () => {

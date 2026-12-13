@@ -17,6 +17,8 @@ import {
   anyPartner, cardOf, carrierName, connectNumbers, dayCounts, emptyView, legLink, longerOn, longerOptions, nearestDays, readSearch, resultsOn,
   routeOptionsFor, searchParams,
 } from './search-model';
+import { THINGS_FIXTURE } from '../../things/testing/things-fixture';
+import { THINGS_FETCH } from '../../things/things';
 import { SearchPage } from './search.page';
 
 /**
@@ -265,6 +267,7 @@ async function render(inputs: Inputs, prefs: object = {}, flush = true, partners
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
       { provide: PARTNERS_FETCH, useValue: partnersFetch },
+      { provide: THINGS_FETCH, useValue: async (c: string) => (c === 'LIS' ? THINGS_FIXTURE : null) },
     ],
   });
   const router = TestBed.inject(Router);
@@ -297,6 +300,23 @@ describe('SearchPage', () => {
     expect(el.querySelector('[data-section="home"]')).toBeNull();
     expect(el.textContent).toContain('Minimum connection 60 min between Air Canada flights, 90 min when a partner airline is involved');
     expect(el.querySelector('[data-facts]')!.textContent!.trim()).toBe('1 flight');
+  });
+
+  it('offers Things to do for the destination as a closed disclosure, only when there is a file', async () => {
+    const { el, fixture } = await render({ dest: 'LIS' });
+    const tog = el.querySelector<HTMLButtonElement>('[data-search-things] [data-things-toggle]')!;
+    expect(tog.textContent).toContain('Things to do in');
+    expect(tog.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelectorAll('[data-thing]')).toHaveLength(0);
+    tog.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-search-things] [data-thing]')).toHaveLength(4);
+  });
+
+  it('shows no Things to do link when the destination has no file', async () => {
+    const { el } = await render({ dest: 'YVR' });
+    expect(el.querySelector('[data-things-toggle]')).toBeNull();
   });
 
   it('sorts by fewest flights through the URL', async () => {

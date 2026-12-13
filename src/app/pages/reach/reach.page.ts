@@ -21,6 +21,7 @@ import { GatewayRow, ReachParams, dayLabel, formatHome, gatewayRow, parseHome, r
 import { reachPlace } from './reach-place';
 import { reachTitle } from './reach-title';
 import { UpLinkDirective } from '../../ui/up-link.directive';
+import { ThingsCardComponent } from '../../things/things-card.component';
 
 type Editing = 'dep' | 'home' | 'hub';
 
@@ -33,7 +34,7 @@ type Editing = 'dep' | 'home' | 'hub';
 @Component({
   selector: 'app-reach-page',
   standalone: true,
-  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent],
+  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent, ThingsCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare reach">
@@ -198,6 +199,10 @@ type Editing = 'dep' | 'home' | 'hub';
               @if (unknownRows().length) {
                 <button type="button" class="ui-link more" (click)="showUnknown.set(!showUnknown())" [attr.aria-expanded]="showUnknown()">
                   {{ showUnknown() ? t('places.reach.hideUnknown') : unknownLabel() }}</button>
+              }
+
+              @if (thingsCode(); as tc) {
+                <app-things-card card [code]="tc" [place]="placeName()" data-reach-things />
               }
 
               <label class="inc">
@@ -373,6 +378,15 @@ export class ReachPage {
     if (!this.partnerNeeded()) return null;
     const st = this.partners.status();
     return st === 'idle' || st === 'loading' ? 'loading' : st === 'error' ? 'error' : null;
+  });
+
+  /** Where Things to do come from: the Air Canada airport of a served city, else the partner airport the flights go to. */
+  protected readonly thingsCode = computed<string | null>(() => {
+    const ac = this.served();
+    if (ac) return ac;
+    const place = this.placeObj();
+    if (!place || !this.partnerNeeded() || this.partners.status() !== 'ready') return null;
+    return partnerReach(place, this.p().dep, this.p().hub, this.today())[0]?.code ?? null;
   });
 
   protected retryPartners(): void {

@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { HomeButtonComponent } from '../../components/shared/home-button.component';
+import { ThingsCardComponent } from '../../things/things-card.component';
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
@@ -83,7 +84,7 @@ function idle(fn: () => void): () => void {
 @Component({
   selector: 'app-search-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet],
+  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet, ThingsCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare sr">
@@ -218,6 +219,7 @@ function idle(fn: () => void): () => void {
             <button type="button" class="ui-link more" (click)="showAll(s.id)" data-show-more>{{ t('planner.search.showMore', { n: cards.length - visible(s, cards).length }) }}</button>
           }
         </ng-template>
+        <app-things-card class="things" variant="sheet" [code]="q.to" [place]="place(q.to)" data-search-things />
         <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, ac: mct().ac, partner: mct().partner }) }}</p>
         @if (partnerShown()) { <p class="foot ui-sub" data-partner-note>{{ t('planner.search.partnerNote') }}</p> }
         <p class="foot ui-sub">{{ t('flight.footer') }}</p>
@@ -276,6 +278,7 @@ function idle(fn: () => void): () => void {
     .near { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .skels { display: grid; gap: 10px; }
     .skel { height: 96px; border-radius: var(--radius-card, 16px); background: var(--fill); }
+    .things { margin-top: 16px; }
     .foot { margin: 16px 0 0; font-size: 12px; text-align: center; }
   `],
 })

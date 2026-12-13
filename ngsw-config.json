@@ -50,6 +50,16 @@
       }
     },
     {
+      "name": "things",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/data/things/*.json"
+        ]
+      }
+    },
+    {
       "name": "vendor",
       "installMode": "prefetch",
       "updateMode": "prefetch",

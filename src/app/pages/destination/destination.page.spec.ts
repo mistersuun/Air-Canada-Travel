@@ -12,6 +12,7 @@ import { ShareService } from '../../state/share.service';
 import { MemoryStorage } from '../../state/testing';
 import { addDays, toUtcMs } from '../../utils/time';
 import { type CountCtx, homeAfterUtc, minuteOf, outboundsOn, waysHome } from '../../planner/round-trip';
+import { THINGS_FIXTURE } from '../../things/testing/things-fixture';
 import { DestinationPage } from './destination.page';
 
 const NOW_MS = toUtcMs('2026-10-01', '12:00', 'America/Toronto');
@@ -76,6 +77,7 @@ describe('DestinationPage', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     resetScheduleSource();
   });
@@ -439,5 +441,25 @@ describe('DestinationPage', () => {
     expect(text('[data-seasonal-home]')).toBe('No flights home until Wed, Jun 2, 2027 Go');
     el.querySelector<HTMLButtonElement>('[data-seasonal-home] button')!.click();
     expect(state.selectedDateKey()).toBe('2027-06-02');
+  });
+
+  it('shows Things to do under Essentials, with the sources credited, and says so when there is no list', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => THINGS_FIXTURE }));
+    await render('LHR');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const sec = el.querySelector('[data-things-section]')!;
+    expect(sec.querySelector('h2')!.textContent).toBe('Things to do in London');
+    expect(sec.querySelectorAll('[data-thing]')).toHaveLength(4);
+    expect(sec.querySelector('[data-things-credit]')!.textContent).toContain('Wikivoyage');
+    expect(el.querySelector('.ess')!.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says there is no list when the file is missing', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => null }));
+    await render('LHR');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(text('[data-things-empty]')).toBe('No things-to-do list for London yet.');
   });
 });

@@ -42,6 +42,7 @@ import { DestClimateComponent } from './dest-climate.component';
 import { DestForecastComponent } from './dest-forecast.component';
 import { DestWeatherLineComponent } from './dest-weather-line.component';
 import { EventsCardComponent } from '../../events/events-card.component';
+import { ThingsCardComponent } from '../../things/things-card.component';
 import { DestReferenceComponent } from '../../reference/dest-reference.component';
 import { historyFor, recordAria, recordTag, type HistoryCounts } from '../../trips/engine/track-record';
 import { TripsService } from '../../trips/trips.service';
@@ -91,7 +92,7 @@ const AC_URL = 'https://www.aircanada.com/';
   imports: [
     RouterLink, IconComponent, SegComponent, RouteMapComponent, DestPhotoComponent, DestTimelineComponent,
     DayCountStripComponent, StayChipsComponent, DestTripActionsComponent, DestCompareButtonComponent, DestHomeByComponent, ProvenanceTagComponent, DestClimateComponent, DestForecastComponent, DestWeatherLineComponent,
-    DestReferenceComponent, EventsCardComponent,
+    DestReferenceComponent, EventsCardComponent, ThingsCardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -369,6 +370,9 @@ const AC_URL = 'https://www.aircanada.com/';
           <app-events-card [code]="code()" [from]="eventsFrom()" [to]="eventsTo()" />
           @if (fact(); as f) { <p class="ui-sub fact" data-fact><b>{{ t('dest.didYouKnow') }}</b> · {{ f }}</p> }
         </section>
+        <section class="card things" data-things-section>
+          <app-things-card [code]="code()" [place]="dest()?.city ?? ''" showEmpty />
+        </section>
       </div>
 
       <div class="m-actions m-only">
@@ -492,7 +496,7 @@ const AC_URL = 'https://www.aircanada.com/';
       .ret, .side { margin-top: 16px; }
       .side { display: grid; gap: 22px; }
       .mapc { margin-top: 0; }
-      .ess, .mapc { margin-top: 0; }
+      .ess, .mapc, .things { margin-top: 0; }
     }
 
     /* ── Tablet and up: cards on the page ─────────────────────────────── */
@@ -529,7 +533,7 @@ const AC_URL = 'https://www.aircanada.com/';
       .side { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
       .mapc { padding: 14px; }
       .map { height: 170px; border-radius: 14px; }
-      .ess { padding: 16px; }
+      .ess, .things { padding: 16px; }
       .notice {
         background: var(--surface); border: 1px solid var(--hair); box-shadow: var(--shadow);
         border-radius: var(--radius-card); padding: 16px 22px;

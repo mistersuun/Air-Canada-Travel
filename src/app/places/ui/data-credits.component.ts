@@ -29,6 +29,9 @@ import { formatKey, isDateKey } from '../../utils/time';
         <li data-hotels-credit>
           <b>{{ t('places.credit.hotels') }}</b>&ngsp;{{ t('places.credit.hotelsA') }} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">{{ osm }}</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener license">{{ odbl }}</a>. {{ t('places.credit.hotelsB') }}
         </li>
+        <li data-things-credit>
+          <b>{{ t('places.credit.things') }}</b>&ngsp;{{ t('places.credit.thingsA') }} <a href="https://www.wikivoyage.org/" target="_blank" rel="noopener">{{ wikivoyage }}</a> ({{ t('places.credit.thingsB') }} <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener license">{{ ccBySa }}</a>) {{ t('places.credit.thingsC') }} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">{{ osm }}</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener license">{{ odbl }}</a>). {{ t('places.credit.thingsD') }}
+        </li>
         <li data-visa-credit>
           <b>{{ t('places.credit.entry') }}</b>&ngsp;<a href="https://www.passportindex.org/" target="_blank" rel="noopener">{{ passportIndex }}</a>, {{ t('places.credit.entryA') }} <a href="https://github.com/imorte/passport-index-data" target="_blank" rel="noopener">{{ passportData }}</a>&ngsp;{{ openParen }}<a href="https://github.com/imorte/passport-index-data/blob/main/LICENSE" target="_blank" rel="noopener license">{{ mit }}</a>{{ closeParen }} {{ t('places.credit.entryB') }}
         </li>
@@ -64,6 +67,7 @@ export class DataCreditsComponent {
   protected readonly ccBySa = 'CC BY-SA 4.0';
   protected readonly odbl = 'ODbL 1.0';
   protected readonly wikipedia = 'Wikipedia';
+  protected readonly wikivoyage = 'Wikivoyage';   // i18n-ignore
   protected readonly ourAirports = 'OurAirports';
   protected readonly whereWeFly = "Air Canada Vacations 'Where We Fly'";   // i18n-ignore
   protected readonly osm = 'OpenStreetMap contributors';   // i18n-ignore

@@ -30,6 +30,8 @@ import { trips } from './trips';
 import { ui } from './ui';
 import { weekend } from './weekend';
 import { commute } from './commute';
+import { things } from './things';
+import { festivals } from './festivals';
 
 type Areas = typeof EN_AREAS;
 
@@ -62,6 +64,8 @@ export const FR_AREAS: { readonly [A in keyof Areas]: { readonly [K in keyof Are
   ui,
   weekend,
   commute,
+  things,
+  festivals,
 };
 
 export const FR = {
@@ -92,4 +96,6 @@ export const FR = {
   ...ui,
   ...weekend,
   ...commute,
+  ...things,
+  ...festivals,
 };

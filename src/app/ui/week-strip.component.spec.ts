@@ -60,13 +60,17 @@ describe('ui WeekStripComponent', () => {
     const { days, fixture, host } = await setup();
     host.counts.set([
       count('2026-09-28', 'past'), count('2026-09-29', 'past'), count('2026-09-30', 'ok', 3, 2), count('2026-10-01', 'none'),
-      count('2026-10-02', 'ok', 1), count('2026-10-03', 'unpublished'), null,
+      count('2026-10-02', 'ok', 1, 0), count('2026-10-03', 'unpublished'), null,
     ]);
     await fixture.whenStable();
     const btns = days();
     expect(btns.map(b => b.querySelector('.ct')?.textContent?.trim() ?? null)).toEqual(['–', '–', '3', '–', '1', '–', '']);
     expect(btns[0].querySelector('.dt')).toBeNull();
     expect(btns[5].querySelector('.ct')!.classList).toContain('dm--hatch');
+    // the bar under a count says nonstop (solid) or connections only (dotted)
+    expect(btns[2].querySelector('.dm--solid')).not.toBeNull();
+    expect(btns[4].querySelector('.dm--dotted')).not.toBeNull();
+    expect(btns[3].querySelector('.dm')).toBeNull();
     expect(btns[2].getAttribute('aria-label')).toBe('Wednesday, September 30, 2026, today, 3 flights out, 2 nonstop and 1 with a connection');
     expect(btns[3].getAttribute('aria-label')).toBe('Thursday, October 1, 2026, no flights');
     expect(btns[0].getAttribute('aria-label')).toBe('Monday, September 28, 2026');

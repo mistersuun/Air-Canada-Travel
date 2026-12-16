@@ -1,0 +1,9 @@
+{"elements": [
+ {"type":"node","id":1,"lat":12.51,"lon":-61.26,"tags":{"name":"Fort Rock","tourism":"attraction","wikidata":"Q55","website":"https://fortrock.example","name:fr":"Rocher du Fort"}},
+ {"type":"way","id":2,"center":{"lat":12.52,"lon":-61.27},"tags":{"name":"City Museum","tourism":"museum"}},
+ {"type":"node","id":3,"lat":12.52,"lon":-61.2701,"tags":{"name":"Gift shop museum","tourism":"museum"}},
+ {"type":"node","id":4,"lat":12.6,"lon":-61.3,"tags":{"name":"Small Park","leisure":"park"}},
+ {"type":"node","id":5,"lat":12.61,"lon":-61.3,"tags":{"name":"Big Park","leisure":"park","wikidata":"Q77"}},
+ {"type":"node","id":6,"lat":12.7,"lon":-61.3,"tags":{"name":"Zoo Land","tourism":"zoo","website":"http://plain.example"}},
+ {"type":"node","id":7,"lat":12.7,"lon":-61.3,"tags":{"tourism":"attraction"}}
+]}

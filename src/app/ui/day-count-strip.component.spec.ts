@@ -3,7 +3,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { setLocale } from '../i18n/locale';
 import type { DayCount } from '../planner/round-trip';
-import { DayCountStripComponent } from './day-count-strip.component';
+import { DayCountStripComponent, routeCellOf } from './day-count-strip.component';
 
 function count(key: string, state: DayCount['state'], total = 0, direct = total, extra: Partial<DayCount> = {}): DayCount {
   return {
@@ -147,5 +147,19 @@ describe('ui DayCountStripComponent', () => {
     expect(lines(cells()[2])).toEqual(['ven. 20', '2 vols', '18:05']);
     expect(cells()[2].getAttribute('aria-label')).toBe('vendredi 20 novembre 2026, 2 vols aller');
     expect(lines(cells()[5])[1]).toBe('non publié');
+  });
+});
+
+describe('routeCellOf', () => {
+  const base: DayCount = { key: '2026-11-20', state: 'ok', total: 3, direct: 1, connecting: 2, hidden: 0, first: '07:00', last: '20:00' };
+
+  it('counts options (itineraries), not flights, and says the split', () => {
+    const c = routeCellOf(base);
+    expect(c.mid).toBe('3 options');
+    expect(c.low).toBe('07:00');
+    expect(c.aria).toBe('Friday, November 20, 2026, 3 itineraries, 1 nonstop, 2 with connections');
+    expect(routeCellOf({ ...base, total: 1, direct: 1, connecting: 0 }).aria).toBe('Friday, November 20, 2026, 1 itinerary');
+    expect(routeCellOf({ ...base, state: 'none', total: 0 }).mid).toBe('0 options');
+    expect(routeCellOf({ ...base, state: 'past' }).mid).toBe('–');
   });
 });

@@ -464,4 +464,5 @@ export const trips: Translation<typeof en> = {
   'trips.events.prices': '. Les prix et la disponibilité sont sur leur site.',
   'trips.events.looking': 'Recherche en cours…',
   'trips.events.none': 'Aucun événement répertorié',
+  'trips.page.places': "Endroits visités",
 };

@@ -8,9 +8,20 @@ import { isValidTimeZone } from './time';
  * when a schedule code is in none of HUBS, DESTINATIONS or this table.
  * (Toronto Billy Bishop, YTZ, used to live here; it is a hub now.)
  */
-export const EXTRA_AIRPORTS: Record<string, { name: string; tz: string; country: string }> = {
+export const EXTRA_AIRPORTS: Record<string, { name: string; tz: string; country: string; lat?: number; lng?: number }> = {
   // First seen in the 2026-10-19 schedules (no destination page yet).
   SDF: { name: 'Louisville', tz: 'America/Kentucky/Louisville', country: 'USA' },
+  // Places Air Canada does not fly to that partner airlines do (public/data/partners.json): zones and positions for the route finder.
+  SEZ: { name: 'Victoria', tz: 'Indian/Mahe', country: 'Seychelles', lat: -4.67, lng: 55.52 },
+  MRU: { name: 'Mauritius', tz: 'Indian/Mauritius', country: 'Mauritius', lat: -20.43, lng: 57.68 },
+  MLE: { name: 'Malé', tz: 'Indian/Maldives', country: 'Maldives', lat: 4.19, lng: 73.53 },
+  ZNZ: { name: 'Zanzibar', tz: 'Africa/Dar_es_Salaam', country: 'Tanzania', lat: -6.22, lng: 39.22 },
+  DPS: { name: 'Bali (Denpasar)', tz: 'Asia/Makassar', country: 'Indonesia', lat: -8.75, lng: 115.17 },
+  KTM: { name: 'Kathmandu', tz: 'Asia/Kathmandu', country: 'Nepal', lat: 27.7, lng: 85.36 },
+  RAK: { name: 'Marrakesh', tz: 'Africa/Casablanca', country: 'Morocco', lat: 31.6, lng: -8.04 },
+  CPT: { name: 'Cape Town', tz: 'Africa/Johannesburg', country: 'South Africa', lat: -33.97, lng: 18.6 },
+  NBO: { name: 'Nairobi', tz: 'Africa/Nairobi', country: 'Kenya', lat: -1.32, lng: 36.93 },
+  CMB: { name: 'Colombo', tz: 'Asia/Colombo', country: 'Sri Lanka', lat: 7.18, lng: 79.88 },
 };
 
 const DEST_BY_CODE = new Map<string, Destination>(DESTINATIONS.map(d => [d.code, d]));

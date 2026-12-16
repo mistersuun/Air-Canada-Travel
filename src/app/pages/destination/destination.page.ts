@@ -4,7 +4,7 @@ import {
 import { DOCUMENT } from '@angular/common';
 import { Router, RouterLink, type Params } from '@angular/router';
 import { regionLabel } from '../../i18n/labels';
-import { t } from '../../i18n/t';
+import { t, tOr } from '../../i18n/t';
 import { AppStateService } from '../../state/app-state.service';
 import { PhotoService } from '../../state/photo.service';
 import { RecentService } from '../../state/recent.service';
@@ -42,6 +42,9 @@ import { DestClimateComponent } from './dest-climate.component';
 import { DestForecastComponent } from './dest-forecast.component';
 import { DestWeatherLineComponent } from './dest-weather-line.component';
 import { EventsCardComponent } from '../../events/events-card.component';
+import { FestivalsCardComponent } from '../../festivals/festivals-card.component';
+import { ThingsCardComponent } from '../../things/things-card.component';
+import { ThingsService, hasThingsFile } from '../../things/things';
 import { DestReferenceComponent } from '../../reference/dest-reference.component';
 import { historyFor, recordAria, recordTag, type HistoryCounts } from '../../trips/engine/track-record';
 import { TripsService } from '../../trips/trips.service';
@@ -91,7 +94,7 @@ const AC_URL = 'https://www.aircanada.com/';
   imports: [
     RouterLink, IconComponent, SegComponent, RouteMapComponent, DestPhotoComponent, DestTimelineComponent,
     DayCountStripComponent, StayChipsComponent, DestTripActionsComponent, DestCompareButtonComponent, DestHomeByComponent, ProvenanceTagComponent, DestClimateComponent, DestForecastComponent, DestWeatherLineComponent,
-    DestReferenceComponent, EventsCardComponent,
+    DestReferenceComponent, EventsCardComponent, FestivalsCardComponent, ThingsCardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -143,6 +146,9 @@ const AC_URL = 'https://www.aircanada.com/';
           @if (s.meta) { <p class="ui-sub tn meta m-only">{{ s.meta }}</p> }
           @if (seasonTag(); as st) { <p class="season"><span class="ui-tag ui-tag--amber" data-season>{{ st }}</span></p> }
           <app-dest-weather-line [code]="code()" [dateKey]="climateDay()" />
+          @if (thingsOffered()) {
+            <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm things-chip" (click)="goThings()" data-things-chip>{{ t('things.title') }}<span aria-hidden="true"> ↓</span></button>
+          }
         </div>
         @if (next(); as n) {
           <a class="next d-only" [routerLink]="flightLink(n.it)" [queryParams]="state.globalParams()">
@@ -355,6 +361,9 @@ const AC_URL = 'https://www.aircanada.com/';
           }
           <div class="dist"><span class="ui-sub">{{ t('dest.greatCircle') }}</span><b class="tn">{{ distance() }}</b></div>
         </section>
+        <section class="card things" id="things" data-things-section tabindex="-1">
+          <app-things-card [code]="code()" [place]="thingsPlace()" showEmpty />
+        </section>
         <section class="card ess" aria-labelledby="ess-h">
           <h2 id="ess-h" class="ui-h3 ess__h">{{ t('dest.essentials') }}</h2>
           <div class="ui-ess">
@@ -367,6 +376,7 @@ const AC_URL = 'https://www.aircanada.com/';
           <app-dest-climate [code]="code()" [dateKey]="climateDay()" />
           <app-dest-forecast [code]="code()" [dateKey]="climateDay()" />
           <app-events-card [code]="code()" [from]="eventsFrom()" [to]="eventsTo()" />
+          <app-festivals-card [code]="code()" [from]="eventsFrom()" [to]="eventsTo()" />
           @if (fact(); as f) { <p class="ui-sub fact" data-fact><b>{{ t('dest.didYouKnow') }}</b> · {{ f }}</p> }
         </section>
       </div>
@@ -422,6 +432,8 @@ const AC_URL = 'https://www.aircanada.com/';
     .wide { padding-inline: 22px; }
 
     .tabs { margin-top: 14px; }
+    .things-chip { margin-top: 10px; min-height: 44px; }
+    .things { scroll-margin-top: 12px; outline: none; }
     .notice {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px;
       padding: 14px 16px; border-radius: 16px; background: var(--fill); font-size: 13.5px; color: var(--ink-2);
@@ -492,7 +504,7 @@ const AC_URL = 'https://www.aircanada.com/';
       .ret, .side { margin-top: 16px; }
       .side { display: grid; gap: 22px; }
       .mapc { margin-top: 0; }
-      .ess, .mapc { margin-top: 0; }
+      .ess, .mapc, .things { margin-top: 0; }
     }
 
     /* ── Tablet and up: cards on the page ─────────────────────────────── */
@@ -529,7 +541,8 @@ const AC_URL = 'https://www.aircanada.com/';
       .side { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
       .mapc { padding: 14px; }
       .map { height: 170px; border-radius: 14px; }
-      .ess { padding: 16px; }
+      .ess, .things { padding: 16px; }
+      .ess { grid-column: 1 / -1; }
       .notice {
         background: var(--surface); border: 1px solid var(--hair); box-shadow: var(--shadow);
         border-radius: var(--radius-card); padding: 16px 22px;
@@ -541,6 +554,7 @@ const AC_URL = 'https://www.aircanada.com/';
       .credit { bottom: 120px; }
       .body { margin-top: -96px; padding: 0 32px 40px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 360px; }
       .side { grid-column: auto; display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
+      .ess { grid-column: auto; }
       .head { flex-wrap: nowrap; }
     }
   `],
@@ -554,6 +568,7 @@ export class DestinationPage {
   private readonly doc = inject(DOCUMENT);
   private readonly recent = inject(RecentService);
   private readonly trips = inject(TripsService);
+  private readonly thingsSvc = inject(ThingsService);
 
   readonly code = input.required<string>();
   /** ?tab= (mobile seg), bound from the query by withComponentInputBinding. */
@@ -1050,6 +1065,24 @@ export class DestinationPage {
     }
     this.doc.defaultView?.requestAnimationFrame?.(() =>
       this.doc.getElementById('dep-list')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }));
+  }
+
+  /** The French name of the city where the app has one (data.airport.*), else its name. */
+  protected readonly thingsPlace = computed(() => tOr(`data.airport.${this.code()}`, this.dest()?.city ?? ''));
+  /** The chip shows unless the destination is known to have no list (the card inside the Map tab loads the file). */
+  protected readonly thingsOffered = computed(() => hasThingsFile(this.code()) && this.thingsSvc.entry(this.code()) !== 'none');
+
+  /** The "Things to do" chip: opens the Map tab on a phone, then brings the card into view. */
+  protected async goThings(): Promise<void> {
+    if (this.tab() !== 'map') {
+      await this.router.navigate([], { queryParams: { tab: 'map' }, queryParamsHandling: 'merge', replaceUrl: true, scroll: 'manual' });
+    }
+    const win = this.doc.defaultView;
+    await new Promise<void>(done => (win?.requestAnimationFrame ? win.requestAnimationFrame(() => done()) : done()));
+    const el = this.doc.getElementById('things');
+    const calm = win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView?.({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+    el?.focus({ preventScroll: true });
   }
 
   /** A stay chip: ?ret (a day not yet published says so instead). */

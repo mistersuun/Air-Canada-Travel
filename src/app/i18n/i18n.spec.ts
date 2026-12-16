@@ -13,11 +13,16 @@ import { departWindowLabel, regionLabel, tripLengthLabel, typeLabel } from './la
  * Add a key here only when the French really is the same text.
  */
 const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
+  'share.flight.line', 'festivals.cat.arts',
   'settings.language.en', 'settings.language.fr', 'settings.theme.auto', 'settings.photo',
-  'shell.title.home', 'shell.title.page',
+  'shell.title.home', 'shell.title.page', 'planner.search.titleRoute', 'planner.search.cell',
+  'planner.search.alliance.star', 'planner.search.alliance.skyteam', 'planner.search.alliance.oneworld',
   'data.region.europe', 'data.hub.YUL',
+  'data.airport.CDG', 'data.airport.ZRH', 'data.airport.BKK', 'data.airport.DEL', 'data.airport.SEZ', 'data.airport.MLE', 'data.airport.ZNZ',
+  'data.airport.DPS', 'data.airport.NBO', 'data.airport.CMB',
   'format.via', 'format.range.twoMonths', 'commute.base', 'commute.bufferOpt', 'home.entry.tag.visa',
   'home.destinations', 'home.week.destinations', 'home.badge.at', 'home.filter.sort.az', 'home.chips.via',
+  'home.find.badge', 'home.find.count', 'home.find.summaryDates',
   // trips (chunk A)
   'trips.mode.train', 'trips.modeLabel.train', 'trips.tab.plan', 'trips.leg.mode', 'trips.leg.note', 'trips.off.trains', 'trips.off.photos',
   'today.mode.train', 'passes.add.photo', 'passes.add.pdf', 'passes.add.date',
@@ -58,7 +63,12 @@ describe('catalogue', () => {
 
   it('uses the same arguments in both languages, and every message parses', () => {
     // Messages whose callers pass parts each language picks from (week ranges: 'Oct 1 – 7' / '1–7 oct.').
-    const pickParts: Partial<Record<MsgKey, string[]>> = { 'format.range.sameMonth': ['end', 'endDay', 'start', 'startDay'] };
+    const pickParts: Partial<Record<MsgKey, string[]>> = {
+      'format.range.sameMonth': ['end', 'endDay', 'start', 'startDay'],
+      // French elides "de" before a name (deName): its message takes the name with "de" / "d'" in front, English the bare name.
+      'planner.search.partner.source': ['carrier', 'carrierDe', 'date', 'source'],
+      'places.reach.partnerInfo': ['carrier', 'code', 'gateway', 'gatewayDe', 'place'],
+    };
     const mismatched = (Object.keys(EN) as MsgKey[]).filter(k => {
       const en = messageArgs(EN[k]);
       const fr = messageArgs(catalogue('fr')[k]);

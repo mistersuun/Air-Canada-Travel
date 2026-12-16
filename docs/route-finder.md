@@ -1,0 +1,257 @@
+# Route finder (wave 2): design note
+
+The planner, flight and destination pages search **hub → destination** with
+at most one connection (`utils/connections.ts findItineraries`). Wave 2 adds a
+general From → To search (`/search/:orig/:dest?dep&ret&sort`) on a new engine,
+`src/app/planner/route-finder.ts`. This note records what the data can answer
+today and how the engine is built so wave 3 can add partner legs.
+
+## 1. What the data holds (schedules.json, scrape of 2026-12-07)
+
+| Fact | Value |
+|---|---|
+| Routes / records | 680 airport pairs, 25 174 date-range records |
+| Coverage | 2026-12-06 → 2027-12-03 (`meta.coverageByHub`, per hub) |
+| Flight instances per day | ~800 (Dec–Mar) to ~970 (July) |
+| Carrier | Air Canada only (every flight number is `AC…`; mainline, Rouge and Express are not told apart) |
+| `meta.hubToHub` | `true`: the domestic PDFs were parsed, so estimated hub legs (`HUB_FLIGHTS`) are **never** used with today's data |
+
+**Every route touches one of the 10 hubs** (YYZ YUL YVR YYC YOW YHZ YEG YQB
+YWG YTZ). The data is the Air Canada Vacations / hub PDFs, one per hub, each
+listing flights out of and back into that hub. Consequences:
+
+- **Origins:** 168 airports appear as origins: the 10 hubs plus 158 foreign
+  airports, but a foreign origin only ever flies **back to a hub**
+  (`LHR-YYZ`, `CUN-YUL`, …). There is no foreign ↔ foreign leg
+  (no `LHR-CDG`) and no non-hub Canadian airport at all (no YLW, YYJ, YQM,
+  YYT…: the regional network is in `route-network.json` without times).
+- **Hub ↔ hub:** 58 published hub pairs (YUL-YVR, YYZ-YYC, YOW-YHZ, …), so a
+  domestic connection is always on a published leg.
+- **Published vs estimated:** every leg in the file is published. Estimated
+  legs exist only in fixtures or a scrape run with `--skip-domestic`
+  (`meta.hubToHub` false); the engine still supports them and never chains two.
+- **Time zones:** every schedule airport has an IANA zone (hubs,
+  `DESTINATIONS`, `EXTRA_AIRPORTS`; the data-integrity spec fails otherwise).
+  Times are local at each end; instances carry UTC instants
+  (`week.ts buildInstance`), so layovers are exact across zones and the date
+  line (AKL→YVR lands "before" it leaves; YVR→SYD lands +2).
+
+### What a general search can find today
+
+| Search | Today |
+|---|---|
+| hub → destination (YUL→LIS) | nonstop + connections via another hub (same as /plan) |
+| hub → hub (YUL→YVR, YHZ→YYC) | nonstop + 1–2 domestic connections |
+| destination → hub (LIS→YVR) | LIS→YUL/YYZ then a domestic leg |
+| destination → destination (CUN→LHR) | via a hub: CUN→YYZ→LHR (2–3 legs) |
+| non-hub Canadian origin (YLW, YYJ, YQM) | **nothing**: no published flights from it. Home searches it from the nearest hub, with a line saying so; /search/YLW/… says so and offers the nearest hub |
+| airport Air Canada does not fly to (SEZ) | AC to a gateway + one partner flight when partners.json has one that day (section 3); else nothing (Home keeps Reach) |
+
+So the multi-leg engine mostly adds: hub ↔ hub, foreign → hub and
+foreign → foreign via a hub, and 3-leg trips (e.g. a domestic positioning leg
+plus a connection).
+
+## 2. Engine
+
+### Legs from several sources
+
+```ts
+type LegKind = 'published' | 'estimated' | 'partner';
+interface RouteLeg extends FlightInstance { carrier: string; kind: LegKind }
+interface LegNetwork {
+  departures(airport): readonly RouteLeg[]; // sorted by depUtc, the search window
+  originsOf(airport): readonly string[];    // airports with any leg into it
+}
+```
+
+`scheduleNetwork(dateKey)` builds a network over the local dates D−1 … D+3
+from the published schedules (and the estimated hub table when allowed),
+lazily per airport and cached per (scheduleVersion, day). `listNetwork(legs)`
+builds one from plain legs (specs; wave 3's hand-kept partner timetable with
+`carrier: 'LH'`, `kind: 'partner'`), and `mergeNetworks(...)` combines them.
+
+### Search: trip-based rounds (RAPTOR / McRAPTOR family)
+
+Round *k* holds journeys of *k* flights. A label is "a way to be on flight
+instance *f*" with criteria **(origin departure later, legs fewer, partner
+legs fewer, estimated legs fewer)**. Labels are kept Pareto-optimal **per
+(flight instance, round)** rather than per (airport, round): with a maximum
+layover, a carrier-dependent minimum connection and the "never chain two
+estimated legs" rule, whether a journey can continue depends on the flight it
+arrived on, not only on the airport and time, so airport labels would prune
+journeys that are still useful (the same refinement as Trip-Based routing,
+Witt 2015). A label at another airport only dominates if its intermediate
+airports are a subset (the "never revisit" rule stays exact).
+
+Expanding a label scans the departures from its airport inside
+`[arrival + min connect, arrival + max layover]` (binary search on the
+time-sorted list). Prunes:
+
+- **Minimum connection:** the Settings value (45 / 60 / 90 / 120, the same as
+  /plan and the flight pages) is used flat between Air Canada flights, domestic
+  or international. Any connection involving a partner leg or a change of
+  carrier (interline: re-check, new standby list) uses max(Settings, 90). The
+  page's footer states both numbers. Without a Settings value the engine falls
+  back to the `MIN_CONNECT` table (60 domestic, 90 international or partner).
+- **Maximum layover:** 360 min (Settings); a layover that crosses midnight
+  locally is allowed only with `allowOvernight`, up to 14 h.
+- **Never revisit** an airport; **never chain two estimated legs**.
+- **Backtrack (250 km):** after the first flight, a leg may end at most 250 km
+  farther from the goal (great circle) than the airport it leaves. This keeps
+  YUL→YVR from going out to YYZ and back over Montréal, and AKL→HNL from
+  detouring through unrelated hubs.
+- **Foreign stop:** no connection abroad between two Canadian airports
+  (YTZ→LGA→YYZ, YUL→MEX→YVR): a hub-to-hub trip with a foreign stop means a
+  second customs check. Foreign origins and destinations are not affected.
+- **Detour:** distance flown so far + great circle to the goal ≤
+  `maxDetour` (2.0) × direct distance + 500 km (the slack keeps short trips,
+  YTZ→YQB via YUL, from being cut). Airports with no known position are not
+  pruned.
+- **Reachability:** a BFS over `originsOf` gives each airport's fewest legs
+  to the goal; a leg whose destination cannot reach the goal in the legs left
+  is skipped.
+- **Total time** ≤ 48 h.
+
+### Output
+
+One result per **final flight** into the goal (every reachable final flight
+stays listed: standby backups), with the Pareto prefixes for it (or the single
+latest-departing one in `collapse: 'best'` mode). Then an extra flight must
+buy something: an itinerary is dropped only when another has **fewer legs**,
+**departs no later**, **arrives no later** and is no worse on partner and
+estimated legs. A connection that leaves earlier than every shorter itinerary
+stays: it is a real standby fallback (a missed first flight, a full cabin).
+Each itinerary carries legs, layovers, elapsed / flying / layover minutes,
+per-layover overnight flags, and counts by kind.
+
+Sorts: `arrival` (earliest arrival, fewer legs), `legs` (fewest flights, then
+arrival), `partner` (fewest partner flights, then legs, then arrival; offered
+only when a result has a partner flight; partner flights are booked
+separately on that airline's staff-travel terms). Ties fall back to later
+departure, then the flight-number key, so the order is deterministic.
+
+### Longer routings
+
+When the default search finds nothing on an open day, the page reruns it with
+`maxDetour: Infinity`, the 250 km backtrack rule off and foreign stops
+allowed. Anything found is listed under "Longer routings: these go well out of
+the way" (AKL→HNL via Vancouver, LHR→CDG via Toronto, MIA→FLL), after a line
+saying there is no routing within the default rules. If that is empty too, the
+empty state explains why (past, not published, no flights from or to the
+airport, none within four flights).
+
+`findRoutes()` memoises per (from, to, day, options, scheduleVersion) in an
+LRU of 500.
+
+### Regression
+
+With `{ maxLegs: 2, minConnect: flat, maxDetour: Infinity, via: hubs,
+collapse: 'best', pruneExtraLegs: false }` the two-leg results equal
+`findItineraries` (specs on fixtures and on the committed schedules).
+`findItineraries` itself is unchanged: the /plan, flight and destination
+pages keep their behaviour in wave 2.
+
+## 3. Partner flights (wave 3)
+
+Places Air Canada does not fly to (Seychelles SEZ, Mauritius MRU, Bali DPS,
+Kathmandu KTM, Marrakesh RAK, Cape Town CPT, Nairobi NBO, Colombo CMB,
+Zanzibar ZNZ, Malé MLE) get routings of the form **Air Canada to a gateway +
+one flight of another airline**. Facts only: the airline, flight number and
+times, who lists them and when they were checked. No prices, no odds.
+
+### `public/data/partners.json` (hand-kept)
+
+```json
+{ "v": 1, "rows": [{
+  "carrier": "EK", "carrierName": "Emirates", "alliance": "none",
+  "no": "EK705", "from": "DXB", "to": "SEZ",
+  "days": "123456", "dep": "02:40", "arr": "07:05", "arrDay": 0,
+  "aircraft": "Boeing 777-300ER", "codeshares": ["AC7618"],
+  "source": { "name": "FlightStats", "url": "https://www.flightstats.com/v2/flight-tracker/EK/705" },
+  "checked": "2026-12-10", "confidence": "medium"
+}] }
+```
+
+| Field | Meaning |
+|---|---|
+| `carrier`, `carrierName`, `no` | IATA code, name for the page, flight number (starts with the carrier) |
+| `alliance` | `none`, `star`, `skyteam` or `oneworld` (the page shows a chip for the three alliances) |
+| `group` | optional airline group that is not an alliance (`Lufthansa Group`: Discover, Edelweiss, which are not Star Alliance members); shown as a text chip |
+| `from` | the gateway: an airport **Air Canada flies to** (a spec fails otherwise) |
+| `to` | the place Air Canada does not fly to |
+| `days` | ISO weekdays it operates, Mon = 1 … Sun = 7. Only **confirmed** days are listed (the first rows were seen Mon-Sat and Sunday could not be confirmed; the Lufthansa Group and Condor rows list the days FlightStats showed) |
+| `dep`, `arr`, `arrDay` | `HH:MM` local at each airport; `arrDay` = local arrival date minus departure date |
+| `codeshares` | other numbers it is sold under ("Also sold as AC7618") |
+| `source` | who lists the time (`name`, https `url`), `checked` the day it was looked up, `confidence` low / medium / high |
+
+Only rows with a confirmed flight number, confirmed days and confirmed times
+are listed; a row with a "?" in any of them is left out (Condor DE2302 FRA-SEZ:
+contradictory sources, flagged cancelled; BA61 LHR-MLE: low confidence;
+Discover FRA-MLE: no times).
+
+**Fixed local times and offset changes.** A row stores one local departure and
+arrival time. That holds only while neither airport changes its UTC offset
+inside the validity window (the EU moves clocks on the last Sunday of March,
+after the window of rows checked in December; Morocco suspends DST for
+Ramadan). A destination that changes offset mid-window makes the stored local
+time wrong by an hour on the far side of the change: re-check such a row
+before extending its window. `AF1776` CDG-RAK was removed for this reason (its
+times were implausible at the real offsets and Morocco's Ramadan change falls
+inside the window) until it is re-checked; RAK stays in the airport table.
+
+Time zones come from the app's airport data (`utils/airports`; the partner
+airports are in `EXTRA_AIRPORTS` with a zone and a position).
+
+**Validity.** A row applies to dates from `checked` to `checked + 90 days`
+(`PARTNER_VALID_DAYS`), never outside; after that there are no partner legs
+and nothing on the page pretends otherwise. The results say "Times listed by
+FlightStats, checked Dec 10, 2026 · check with Emirates before you go".
+`partners.spec.ts` validates the file (schema, IATA codes in airports.json,
+`HH:MM`, days, https source, AC-served gateway, no duplicates) and **warns**
+(does not fail) when a row is older than 90 days: re-check the times and bump
+`checked`.
+
+### In the engine
+
+`planner/partners.ts` decodes the file and builds `kind: 'partner'` legs for
+the local dates D−1 … D+3 of a search; `networkFor` merges them with
+`mergeNetworks` **only once the file is installed**, and `PartnersService`
+installs it lazily (the results page, Reach, Home once a To that Air Canada
+does not fly to is picked; a lazy service-worker group). /plan and the flight
+and destination pages use `findItineraries`, never this network.
+
+- Minimum connection involving a partner leg: max(Settings, 90).
+- **Layover before a partner flight: up to 24 h, overnight included**, even
+  with overnight connections off or a 360-minute maximum in Settings. Partner
+  airlines fly these routes once a day (EK705 leaves Dubai at 02:40; AC arrives
+  the evening before), so the normal 6 h / 14 h caps would drop every real
+  routing. Every other connection keeps the Settings caps.
+- The partner sort ("Fewest partner flights") is offered when a result has a
+  partner leg; the footer says partner flights are on another airline's
+  staff-travel terms (separate listing and booking).
+
+### Where it shows
+
+- **/search**: partner legs with carrier, flight number, a "Partner" badge, an
+  alliance chip, the codeshare line, and the source line with a link to the
+  source.
+- **Home**: a To that Air Canada does not fly to goes to /search/{from}/{to}
+  when the engine finds an itinerary that day (without dates: the first of the
+  next 14 days that has one, and that is the `dep` sent), else to Reach. Go is
+  disabled while partners.json loads and waits at most 4 s before Reach.
+- **Reach**: with no Air Canada gateway within 900 km but a partner flight into
+  an airport within 150 km of the place, a card "Partner flights reach Victoria
+  (SEZ) from Dubai (Emirates)" with a button to the results, **only when the
+  route finder reaches the place from the hub on the search day or the nearest
+  day within 3 (the button opens that day)**. Otherwise an information line
+  states the airline's flight and that Air Canada has no flight to the gateway
+  on that date, with no button. While partners.json loads Reach shows a
+  loading line (no empty card first); when it failed, a retry.
+- **/search** waits on partners.json (skeleton) only when To is not an Air
+  Canada destination or is a partner destination; an Air Canada route paints at
+  once. A failed file shows "Partner flights could not be loaded" with Retry,
+  never "no routing". Past `checked + 90 days` the empty state says the partner
+  times are listed up to a date and need re-checking.
+
+Direction: the rows are **into** the places Air Canada does not fly to. A way
+home (/search/SEZ/YUL) has no partner legs yet.

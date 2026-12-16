@@ -26,6 +26,7 @@ import {
 import { CityIndexService } from '../../places/city-index.service';
 import { TripFitService } from './trip-fit.service';
 import { SurpriseSheetComponent } from './surprise-sheet.component';
+import { SearchCardComponent } from './search-card.component';
 import { ResultsListComponent } from './results-list.component';
 import { WeekCardComponent } from './week-card.component';
 import { ComingUpBannerComponent } from '../../trips/ui/coming-up-banner.component';
@@ -58,7 +59,7 @@ interface ListRow {
   imports: [
     RouterLink, IconComponent, HubPickerComponent, SegComponent, WeekStripComponent, PhotoCardComponent, DestRowComponent,
     WeekCardComponent, ResultsListComponent, FilterSheetComponent, FilterChipsComponent, TodayBannerComponent, ComingUpBannerComponent, ForYouComponent,
-    SurpriseSheetComponent,
+    SurpriseSheetComponent, SearchCardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -77,6 +78,7 @@ interface ListRow {
             <div class="title"><h1 class="ui-display">{{ t('home.flyingFrom') }}</h1>
               <app-hub-picker [hub]="state.hub()" size="lg" (hubChange)="state.setHub($event)" /></div>
           }
+          <app-search-card class="find" />
           <div class="srow">
             <label class="ui-search ui-glass search">
               <app-icon name="search" [size]="18" [strokeWidth]="2" />
@@ -231,6 +233,7 @@ interface ListRow {
     .hero__main { min-width: 0; }
     .greet { font-size: 15px; }
     .title { display: flex; align-items: center; gap: 12px; margin-top: 4px; flex-wrap: wrap; }
+    .find { display: block; margin-top: 18px; }
     .srow { display: flex; gap: 12px; margin-top: 22px; }
     .search { flex: 1; }
     .search input[type='search'] { font-family: inherit; }

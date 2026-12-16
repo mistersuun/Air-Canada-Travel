@@ -17,7 +17,7 @@ export function navSection(path: string): NavSection {
  * a shared link → g/:id), not tab roots.
  */
 export function isDetailPath(path: string): boolean {
-  return /^\/(to|flight|calendar|today|reach|profile|logbook|saved|weekend|commute|g)(\/|$)/.test(path) || /^\/trips\/[^/]+/.test(path);
+  return /^\/(to|flight|calendar|today|reach|search|profile|logbook|places|saved|weekend|commute|g)(\/|$)/.test(path) || /^\/trips\/[^/]+/.test(path);
 }
 
 /** The desktop top nav is replaced by the destination hero's own buttons. */
@@ -33,5 +33,5 @@ export function isPassView(path: string): boolean {
 /** The shell paints the sky wash behind these pages; the others draw their own background. */
 export function hasSkywash(path: string): boolean {
   return path === '/' || path === '' || path.startsWith('/saved') || path.startsWith('/flight/')
-    || /^\/(trips|reach|profile|logbook)(\/|$)/.test(path);
+    || /^\/(trips|reach|profile|logbook|places)(\/|$)/.test(path);
 }

@@ -5,22 +5,32 @@ import { DESTINATIONS, HUBS } from '../../data/destinations';
 import { findDestination } from '../../utils/airports';
 import type { Place } from '../../trips/model';
 import { CityIndexService } from '../city-index.service';
+import { countryTier } from '../country-names';
 import { placeFromDestination, placeFromHit } from '../place';
 
 /** Search starts at this many characters (the same rule as Explore's Places). */
 export const PLACE_SEARCH_MIN = 2;
+/** A country name is matched from this many characters. */
+const COUNTRY_MIN = 3;
 /** The GeoNames city index is only fetched from this many characters. */
 const CITY_INDEX_MIN = 3;
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-/** Air Canada destinations and hubs whose city or code starts with / contains the query, then city-index hits; no duplicates. */
+/** Air Canada destinations and hubs whose city or code starts with the query (then those in a country it names), then city-index hits; no duplicates. */
 export function searchPlaces(q: string, cityHits: readonly Place[], limit = 6, destinationsOnly = false): Place[] {
   const f = fold(q);
   if (f.length < PLACE_SEARCH_MIN) return [];
-  const ac = [...DESTINATIONS.map(d => ({ code: d.code, city: d.city })), ...(destinationsOnly ? [] : HUBS.map(h => ({ code: h.code, city: h.name })))]
-    .filter(a => fold(a.city).startsWith(f) || a.code.toLowerCase() === f)
-    .map(a => placeFromDestination(a.code));
+  const rows = [
+    ...DESTINATIONS.map(d => ({ code: d.code, city: d.city, iso2: d.iso2 })),
+    ...(destinationsOnly ? [] : HUBS.map(h => ({ code: h.code, city: h.name, iso2: 'CA' }))),
+  ];
+  const byCity = rows.filter(a => fold(a.city).startsWith(f) || a.code.toLowerCase() === f);
+  // A country name (English or French) lists its airports after the city matches: 'Portugal', 'Japon'.
+  const byCountry = f.length >= COUNTRY_MIN
+    ? rows.filter(a => !byCity.includes(a) && countryTier(a.iso2, f) >= 0 && countryTier(a.iso2, f) <= 1)
+    : [];
+  const ac = [...byCity, ...byCountry].map(a => placeFromDestination(a.code));
   const out: Place[] = [];
   const seen = new Set<string>();
   for (const p of [...ac, ...cityHits]) {

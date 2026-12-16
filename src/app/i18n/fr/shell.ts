@@ -52,6 +52,7 @@ export const shell: Translation<typeof en> = {
   'shell.title.compare': 'Comparer · Routes',
   'shell.title.guide': 'Guide de la disponibilité · Routes',
   'shell.title.today': 'Aujourd\'hui · Routes',
+  'shell.title.search': 'Résultats de recherche · Routes',
   'shell.title.reach': 'Comment s\'y rendre · Routes',
   'shell.shortcuts.title': 'Raccourcis clavier',
   'shell.shortcuts.to': 'à',
@@ -76,4 +77,5 @@ export const shell: Translation<typeof en> = {
     'Les horaires, vos voyages et vos cartes d\'embarquement sont enregistrés sur ce téléphone; ils s\'ouvrent même sans réseau.',
   'shell.onboarding.installText':
     'Ajoutez-la à votre écran d\'accueil pour l\'ouvrir comme une application\u00a0: dans le menu Partager ou le menu du navigateur, choisissez «\u00a0Ajouter à l\'écran d\'accueil\u00a0».',
+  'shell.title.places': "Endroits visités · Routes",
 };

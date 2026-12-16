@@ -6,6 +6,8 @@ import { Router, RouterLink, type NavigationExtras, type Params } from '@angular
 import { t } from '../../i18n/t';
 import { AppStateService } from '../../state/app-state.service';
 import { ShareService } from '../../state/share.service';
+import { flightShareText, flightShareTitle } from '../../share/flight-share-text';
+import { shareText } from '../../share/share-out';
 import { airportTz, findDestination } from '../../utils/airports';
 import { allItineraries, findAlternatives, type Itinerary } from '../../utils/connections';
 import { buildIcs, downloadIcs, icsFilename } from '../../utils/ics';
@@ -36,6 +38,7 @@ import { TicketComponent } from './ticket.component';
 import { OptionRowComponent } from './option-row.component';
 import { OnTheDayComponent } from '../../ui/on-the-day.component';
 import { ReturnSummaryComponent } from './return-summary.component';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /** Other options listed before "Show all". */
 export const OPTIONS_SHOWN = 4;
@@ -60,7 +63,7 @@ export { homeByFor } from '../../planner/round-trip';
 @Component({
   selector: 'app-flight-page',
   standalone: true,
-  imports: [
+  imports: [HomeButtonComponent,
     OnTheDayComponent, RouterLink, IconComponent, SegComponent, WeekStripComponent, TicketComponent, OptionRowComponent, ReturnSummaryComponent,
     FactsCardComponent, FunFactCardComponent, LoadNotesComponent, OutcomePromptComponent, GlassSheetComponent, LiveStatusComponent,
   ],
@@ -74,9 +77,12 @@ export { homeByFor } from '../../planner/round-trip';
               <app-icon name="arrow-left" [size]="18" />
             </button>
             <h1 class="ui-h3">{{ t('flight.title') }}</h1>
-            <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
-              <app-icon name="share" [size]="18" />
-            </button>
+            <span class="ui-circs">
+              <app-home-button />
+              <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
+                <app-icon name="share" [size]="18" />
+              </button>
+            </span>
           </div>
           <p class="ctx ui-sub tn">{{ hub() }} → {{ dest() }} · {{ destCity() }}</p>
 
@@ -106,6 +112,9 @@ export { homeByFor } from '../../planner/round-trip';
             <div class="acts">
               <button type="button" class="ui-btn ui-btn--dark" (click)="exportIcs()">
                 <app-icon name="calendar" [size]="17" /> {{ t('flight.addCal') }}
+              </button>
+              <button type="button" class="ui-btn ui-btn--ghost" data-share-flight (click)="shareDetails()">
+                <app-icon name="share" [size]="17" /> {{ t('flight.shareText') }}
               </button>
               <a class="ui-btn ui-btn--ghost" [routerLink]="calendarLink()" [queryParams]="calendarParams()">{{ t('flight.changeDates') }}</a>
               @if (tripAction(); as a) {
@@ -532,6 +541,15 @@ export class FlightPage {
     void this.sharer.share(`${this.destCity()} · ${this.dayLabel()}`);
   }
 
+  /** Flight number, route, scheduled local times and date as text: no booking code, no live position. */
+  protected async shareDetails(): Promise<void> {
+    const it = this.current();
+    if (!it) return;
+    const out = await shareText(flightShareText(it, this.state.timeFormat()), flightShareTitle(it));
+    if (out === 'copied') this.state.flash(t('share.flight.copied'));
+    else if (out === 'failed') this.state.flash(t('share.flight.failed'));
+  }
+
   /**
    * Day chips and week arrows: same page, another date (the slug is dropped).
    * Moving to or past the return day moves the return to keep the nights, and
@@ -580,7 +598,7 @@ export class FlightPage {
     const target = nextFlightDate(this.hub(), this.dest(), from);
     this.state.jumpToCoverage(target);
     if (target) this.goDate(target);
-    else void this.router.navigate(destPath(this.dest()), { queryParams: this.state.globalParams() });
+    else void this.state.goUp(destPath(this.dest()), { queryParams: this.state.globalParams() });
   }
 
   addToTrip(): void {

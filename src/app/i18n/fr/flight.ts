@@ -119,4 +119,5 @@ export const flight: Translation<typeof en> = {
   'flight.onDay.ac': 'État des vols d’Air Canada',
   'flight.onDay.weather': 'Alertes météo (Environnement Canada)',
   'flight.onDay.faa': 'État des aéroports américains (FAA)',
+  'flight.shareText': "Partager les détails du vol",
 };

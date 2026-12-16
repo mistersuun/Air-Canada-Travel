@@ -5,6 +5,7 @@
 import type { Place } from '../trips/model';
 import { greatCircleKm } from '../utils/geo';
 import { normalizeText } from '../utils/routes';
+import { countryTier } from './country-names';
 import { acAirports, countryName } from './place';
 
 export const CITIES_URL = 'data/cities.json';
@@ -143,6 +144,10 @@ function tier(keys: readonly string[], q: string): number {
   return best;
 }
 
+/** A country name is matched from this many characters; its tiers sit after the city-name tiers 0-3. */
+const COUNTRY_MIN = 3;
+const COUNTRY_TIER = 4;
+
 /** Strips a trailing ', Spain' style qualifier and normalises. */
 function normalizeQuery(q: string): string {
   return normalizeText(q.split(',')[0] ?? '').replace(/\s+/g, ' ');
@@ -151,15 +156,23 @@ function normalizeQuery(q: string): string {
 /**
  * Cities matching `q` accent- and case-insensitively on the name or an
  * alternate name ('sevilla', 'Séville' → Seville). Exact beats prefix beats
- * word start beats substring; population breaks ties. Queries under 2
- * characters return [].
+ * word start beats substring; population breaks ties. A country name (English
+ * or French, 3+ characters: 'Seychelles', 'Japon') lists that country's
+ * cities after every city-name match. Queries under 2 characters return [].
  */
 export function searchCities(index: CityIndex | null, q: string, limit = 6): CityRecord[] {
   const nq = normalizeQuery(q ?? '');
   if (!index || nq.length < 2 || limit <= 0) return [];
   const found: { rec: CityRecord; tier: number }[] = [];
+  const byCountry = new Map<string, number>();
   for (let i = 0; i < index.rows.length; i++) {
-    const t = tier(index.keys[i], nq);
+    let t = tier(index.keys[i], nq);
+    if (t < 0 && nq.length >= COUNTRY_MIN) {
+      const iso2 = index.rows[i].iso2;
+      let ct = byCountry.get(iso2);
+      if (ct === undefined) byCountry.set(iso2, (ct = countryTier(iso2, nq)));
+      if (ct >= 0) t = COUNTRY_TIER + ct;
+    }
     if (t >= 0) found.push({ rec: index.rows[i], tier: t });
   }
   found.sort((a, b) => a.tier - b.tier || b.rec.population - a.rec.population || a.rec.name.localeCompare(b.rec.name));

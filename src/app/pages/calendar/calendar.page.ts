@@ -27,6 +27,7 @@ import {
   pickable, seeLabel, type CalField, type ChooserRow, type HomeBasis, type Peek,
 } from './cal-model';
 import { CalListMonthComponent, CalMonthComponent } from './cal-month.component';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /** Months rendered eagerly; the rest wait for the viewport (@defer). */
 const EAGER_MONTHS = 3;
@@ -69,7 +70,7 @@ function writeLegendOpen(open: boolean): void {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
+  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wash" aria-hidden="true"></div>
@@ -207,6 +208,7 @@ function writeLegendOpen(open: boolean): void {
           <button type="button" class="ui-circ ui-circ--glass back" [attr.aria-label]="t('ui.back')" (click)="state.goBack(['/'])">
             <app-icon name="arrow-left" [size]="20" />
           </button>
+          <app-home-button class="ch__home" />
         </div>
         <h1 class="ui-h1">{{ roundTrip() ? t('planner.home.chooserTitle') : t('calendar.title') }}</h1>
         <p class="ui-sub ch__s">{{ roundTrip() ? t('planner.home.chooserSub') : t('calendar.sub') }}</p>
@@ -264,7 +266,7 @@ function writeLegendOpen(open: boolean): void {
     .ui-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
     /* ── Chooser ── */
-    .ch__top { display: flex; margin-bottom: 14px; }
+    .ch__top { display: flex; justify-content: space-between; margin-bottom: 14px; }
     .ch__s { margin-top: 6px; }
     .ch__q { margin-top: 18px; }
     .ch__h { margin: 22px 0 10px; }
@@ -338,7 +340,6 @@ function writeLegendOpen(open: boolean): void {
     .bn__tg { flex: none; margin-left: auto; }
     .vw__k { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
     .vw__k span { display: inline-flex; align-items: center; gap: 6px; }
-    .vw__k .dm { color: var(--blue); }
     .chips { padding: 10px 16px 0; }
     .vw { padding: 10px 16px 4px; }
     .wkh {
@@ -376,7 +377,7 @@ function writeLegendOpen(open: boolean): void {
     .lg__h { font-size: 13px; font-weight: 650; margin-bottom: 6px; }
     .lg__l { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
     .lg__l li { display: flex; align-items: center; gap: 8px; }
-    .lg__l .dm { margin: 0; color: var(--teal); flex: none; }
+    .lg__l .dm { margin: 0; flex: none; }
     .lg__dash { width: 14px; text-align: center; font-weight: 650; }
     .lg__hatch { display: inline-block; width: 14px; height: 12px; border-radius: 3px; border: 1px solid var(--hair); }
     .lg__m { display: inline-block; width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; box-sizing: border-box; flex: none; }
@@ -825,7 +826,10 @@ export class CalendarPage {
       ...this.state.globalParams(),
       ...planParams({ dep, ret, out: this.out() ?? null, back: ret ? this.back() ?? null : null }),
     };
-    void this.router.navigate(planPath(d.code), { queryParams });
+    // The picker is a transient step: it gives its history entry to the plan (or, when the plan is the
+    // entry underneath, steps back to it), so Back from the plan never lands on the picker again.
+    if (this.state.isPrevious(planPath(d.code))) void this.state.goUp(planPath(d.code), { queryParams });
+    else void this.router.navigate(planPath(d.code), { queryParams, replaceUrl: true });
   }
 
   cancel(): void {

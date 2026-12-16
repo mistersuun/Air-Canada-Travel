@@ -12,6 +12,7 @@ import { REFERENCE_FETCH } from './reference/reference.service';
 import { LAND_FETCH } from './state/geo.service';
 import { PHOTO_FETCH } from './state/photo.service';
 import { NOW } from './state/app-state.service';
+import { THINGS_FETCH } from './things/things';
 
 /** A fetch that never answers until its signal aborts, like a stalled connection. */
 function stalledFetch() {
@@ -35,6 +36,7 @@ describe('fetch timeouts', () => {
       () => TestBed.inject(PHOTO_FETCH)('x'),
       () => TestBed.inject(CITIES_FETCH)(),
       () => TestBed.inject(EVENTS_FETCH)('/e'),
+      () => TestBed.inject(THINGS_FETCH)('LIS'),
       () => TestBed.inject(STATUS_FETCH)('/s'),
       () => TestBed.inject(FORECAST_FETCH)('/f'),
     ]) {

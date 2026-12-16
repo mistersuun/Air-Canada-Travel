@@ -14,6 +14,7 @@ import { regionVar } from '../../utils/region-color';
 import { tripPath, tripQuery, tripUrl, tripsPath } from '../../ui/links';
 import { t } from '../../i18n/t';
 import { type RecoverRow, recoverView } from './today-model';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /**
  * "Still reachable" (/trips/:id/recover?at=YUL&leg=<legId>), after "I didn't
@@ -26,7 +27,7 @@ import { type RecoverRow, recoverView } from './today-model';
 @Component({
   selector: 'app-recover-page',
   standalone: true,
-  imports: [NgTemplateOutlet, RouterLink, IconComponent, DestPhotoComponent, OtherWaysComponent, StuckTonightComponent],
+  imports: [HomeButtonComponent, NgTemplateOutlet, RouterLink, IconComponent, DestPhotoComponent, OtherWaysComponent, StuckTonightComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare rc">
@@ -37,9 +38,12 @@ import { type RecoverRow, recoverView } from './today-model';
             <h1 class="ui-h3">{{ t('today.recover.title') }}</h1>
             <p class="rc__sub tn">{{ v.subtitle }}</p>
           </div>
-          <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('today.recover.settings')" (click)="state.openSettings()">
-            <app-icon name="gear" [size]="18" />
-          </button>
+          <span class="ui-circs">
+            <app-home-button />
+            <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('today.recover.settings')" (click)="state.openSettings()">
+              <app-icon name="gear" [size]="18" />
+            </button>
+          </span>
         </header>
 
         <div class="ui-card rc__goal" data-goal>

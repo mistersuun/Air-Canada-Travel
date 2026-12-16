@@ -1,7 +1,8 @@
 import {
   ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
-import { Router, RouterLink, type Params } from '@angular/router';
+import { UpLinkDirective } from '../../ui/up-link.directive';
+import { Router, type Params } from '@angular/router';
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import {
@@ -26,6 +27,7 @@ import { nextConnectionDate } from '../destination/dest-model';
 import { optionRow, roundTrip, tripTarget, tripsFor } from '../flight/flight-model';
 import { OptionRowComponent } from '../flight/option-row.component';
 import { PlanBarComponent, type PlanBarSide } from './plan-bar.component';
+import { HomeButtonComponent } from '../../components/shared/home-button.component';
 
 /** Rows listed before "Show all". */
 export const ROWS_SHOWN = 4;
@@ -64,7 +66,7 @@ function flightsOf(it: Itinerary): string {
 @Component({
   selector: 'app-plan-page',
   standalone: true,
-  imports: [IconComponent, RouterLink, DayCountStripComponent, StayChipsComponent, OptionRowComponent, PlanBarComponent],
+  imports: [HomeButtonComponent, IconComponent, UpLinkDirective, DayCountStripComponent, StayChipsComponent, OptionRowComponent, PlanBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare pl">
@@ -73,9 +75,12 @@ function flightsOf(it: Itinerary): string {
           <app-icon name="arrow-left" [size]="18" />
         </button>
         <h1 class="ui-h3">{{ t('planner.plan.title') }}</h1>
-        <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
-          <app-icon name="share" [size]="18" />
-        </button>
+        <span class="ui-circs">
+          <app-home-button />
+          <button type="button" class="ui-circ ui-circ--glass" [attr.aria-label]="t('flight.shareAria')" (click)="share()">
+            <app-icon name="share" [size]="18" />
+          </button>
+        </span>
       </div>
       <p class="ctx ui-sub tn">{{ hub() }} ⇄ {{ dest() }} · {{ city() }}</p>
 
@@ -89,7 +94,7 @@ function flightsOf(it: Itinerary): string {
               <b class="tn">{{ t('planner.plan.pickHome', { dep: label(dep) }) }}</b>
             }
           </div>
-          <a class="ui-btn ui-btn--ghost ui-btn--sm" data-change [routerLink]="calendarLink()" [queryParams]="calendarParams()">
+          <a class="ui-btn ui-btn--ghost ui-btn--sm" data-change [appUp]="calendarLink()" [queryParams]="calendarParams()">
             {{ plan().ret ? t('planner.plan.change') : t('planner.plan.pick') }}
           </a>
         </div>
@@ -114,7 +119,7 @@ function flightsOf(it: Itinerary): string {
         <div class="ui-card state" data-unpublished>
           <span class="ui-tag ui-tag--amber">{{ t('planner.unpublished') }}</span>
           <p class="ui-sub">{{ t('planner.plan.unpublishedBody', { date: coverageEnd() }) }}</p>
-          <a class="ui-btn ui-btn--sm" [routerLink]="calendarLink()" [queryParams]="globalParams()">{{ t('planner.dest.pickDates') }}</a>
+          <a class="ui-btn ui-btn--sm" [appUp]="calendarLink()" [queryParams]="globalParams()">{{ t('planner.dest.pickDates') }}</a>
         </div>
       }
 

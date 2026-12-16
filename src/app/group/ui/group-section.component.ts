@@ -6,13 +6,14 @@ import type { Trip } from '../../trips/model';
 import { groupPath } from '../../ui/links';
 import { MAX_NAME } from '../group-doc';
 import { GroupService, type GroupRecord } from '../group.service';
+import { QrLinkComponent } from '../../ui/qr-link.component';
 import { shareOrCopy } from '../share-link';
 
 /** Share sheet section: start a live group plan (E2E encrypted link) or manage the one already started (edit link, view-only link). */
 @Component({
   selector: 'app-group-section',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, QrLinkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="grp" data-group>
@@ -29,11 +30,13 @@ import { shareOrCopy } from '../share-link';
             <button type="button" class="ui-btn ui-btn--sm ui-btn--dark" data-group-copy (click)="copy(r)">{{ t('group.section.copyEdit') }}</button>
             <button type="button" class="ui-btn ui-btn--sm ui-btn--ghost" data-group-share (click)="share(r)">{{ t('group.section.share') }}</button>
           </div>
+          <app-qr-link [url]="url(r)" [note]="t('share.qr.note.edit')" data-qr-edit />
         </div>
         <div class="gt__opt" data-group-view>
           <b>{{ t('group.section.viewLink') }}</b>
           <span class="ui-sub">{{ t('group.section.viewText') }}</span>
           <button type="button" class="ui-btn ui-btn--sm ui-btn--ghost" data-group-copy-view (click)="copy(r, true)">{{ t('group.section.copyView') }}</button>
+          <app-qr-link [url]="url(r, true)" [note]="t('share.qr.note.view')" data-qr-view />
         </div>
         <a class="gt__open" data-group-open [routerLink]="path(r)">{{ t('group.openPage') }}</a>
       } @else if (starting()) {
@@ -109,7 +112,7 @@ export class GroupSectionComponent {
     }
   }
 
-  private url(r: GroupRecord, viewOnly = false): string {
+  protected url(r: GroupRecord, viewOnly = false): string {
     return this.groups.urlOf(this.groups.linkOf(r, viewOnly));
   }
 

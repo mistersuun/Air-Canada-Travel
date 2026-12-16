@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { Router } from '@angular/router';
 import { t } from '../../../i18n/t';
 import { EventsCardComponent } from '../../../events/events-card.component';
+import { FestivalsCardComponent } from '../../../festivals/festivals-card.component';
 import { IconComponent } from '../../../components/shared/icons.component';
 import { buildPrepChecklist, tripEssentials } from '../../../places/prep';
 import { ReferenceService } from '../../../reference/reference.service';
@@ -24,7 +25,7 @@ import { type PrepRow, doneLabel, listingStatus, prepRow } from './prep-model';
 @Component({
   selector: 'app-prep-tab',
   standalone: true,
-  imports: [IconComponent, TripChangesComponent, EventsCardComponent],
+  imports: [IconComponent, TripChangesComponent, EventsCardComponent, FestivalsCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pp">
@@ -70,6 +71,7 @@ import { type PrepRow, doneLabel, listingStatus, prepRow } from './prep-model';
 
       @if (trip().goal.acCode; as ev) {
         <app-events-card [code]="ev" [from]="trip().outboundDate" [to]="trip().homeBy.dateKey" />
+        <app-festivals-card [code]="ev" [from]="trip().outboundDate" [to]="trip().homeBy.dateKey" />
       }
 
       @if (ess(); as e) {

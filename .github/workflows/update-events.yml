@@ -1,0 +1,71 @@
+name: Update Festivals And Events
+
+# Rebuilds public/data/events/<CODE>.json: recurring festivals near every destination (Wikidata, CC0,
+# found by coordinates) and, for Paris, dated events (Que faire à Paris open data, ODbL). The Paris
+# dates go stale, so this runs monthly. A destination whose fetch fails keeps its previous file; fewer
+# than 60 % fetched writes nothing. The app works without a file.
+
+on:
+  schedule:
+    # 6th of every month at 05:20 UTC
+    - cron: '20 5 6 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: update-events
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Builder unit tests
+        run: |
+          pip install pytest==9.1.1
+          python -m pytest -q scripts/tests/test_build_events.py
+
+      - name: Build events files
+        # Slow on purpose (pauses between requests, backoff on 429): under an hour.
+        run: python3 scripts/build-events.py
+
+      - name: Commit and push if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -z "$(git status --porcelain -- public/data/events)" ] && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/events
+          git commit -m "chore: update festivals and events from Wikidata and Que faire à Paris"
+          # Other data workflows push to the same branch: rebase onto it and retry.
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3; do
+            git pull --rebase "$remote" "${GITHUB_REF_NAME}" && git push "$remote" "HEAD:${GITHUB_REF}" && exit 0
+            echo "push attempt $attempt failed; retrying"
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Open an issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Festivals and events update failed ($(date -u +%Y-%m-%d))" \
+            --body "The update-events workflow failed and nothing was committed. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

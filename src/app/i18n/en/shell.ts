@@ -52,6 +52,7 @@ export const shell = {
   'shell.title.compare': 'Compare · Routes',
   'shell.title.guide': 'Standby guide · Routes',
   'shell.title.today': 'Today · Routes',
+  'shell.title.search': 'Search results · Routes',
   'shell.title.reach': 'Reach · Routes',
   'shell.shortcuts.title': 'Keyboard shortcuts',
   'shell.shortcuts.to': 'to',
@@ -75,4 +76,5 @@ export const shell = {
   'shell.onboarding.offlineText': 'Schedules, your trips and boarding passes are saved on this phone, so they open without a signal.',
   'shell.onboarding.installText':
     "Add it to your Home Screen to open it like an app: in your browser's share or menu, choose Add to Home Screen.",
+  'shell.title.places': "Places I've been · Routes",
 } satisfies Messages;

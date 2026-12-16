@@ -3,7 +3,8 @@ import { resetScheduleSource, setScheduleSource } from '../data/schedule-index';
 import { SEVILLE_META, SEVILLE_PLACE, SEVILLE_ROUTES } from '../trips/testing/seville-fixture';
 import type { ConnectOptions } from '../utils/connections';
 import { utcToLocal } from '../utils/time';
-import { ReachQuery, gatewaysNear, homeOptionsByAirport, reachGateways } from './reach';
+import { ReachQuery, gatewaysNear, homeOptionsByAirport, nearPartnerAirport, partnerReach, reachGateways } from './reach';
+import { installPartners, type PartnerRow } from '../planner/partners';
 import { placeFromDestination } from './place';
 
 const CONNECT: ConnectOptions = Object.freeze({ minConnect: 60 });
@@ -130,5 +131,60 @@ describe('homeOptionsByAirport', () => {
     ]);
     const lis = r.find(x => x.code === 'LIS')!;
     expect(lis.days[1].flights.map(f => f.flightNumber)).toEqual(['AC813', 'AC811']);
+  });
+});
+
+describe('partnerReach (Seychelles)', () => {
+  const SRC = { name: 'FlightStats', url: 'https://www.flightstats.com/v2/flight-tracker/EK/705' };
+  /** Emirates from Dubai: the fixture schedule has no Air Canada flight to Dubai. */
+  const EK: PartnerRow = {
+    carrier: 'EK', carrierName: 'Emirates', alliance: 'none', no: 'EK705', from: 'DXB', to: 'SEZ', days: '123456', dep: '02:40', arr: '07:05', arrDay: 0,
+    source: SRC, checked: '2026-10-01', confidence: 'medium',
+  };
+  /** A flight from London, which the fixture's AC864 / AC866 reach overnight. */
+  const BA: PartnerRow = { ...EK, carrier: 'BA', carrierName: 'British Airways', no: 'BA2063', from: 'LHR', dep: '21:30', arr: '10:00', arrDay: 1 };
+  const victoria = { lat: -4.62, lng: 55.45 };
+  const reach = (rows: PartnerRow[], date = '2026-10-08', today = '2026-10-01') => {
+    installPartners({ v: 1, rows });
+    return partnerReach(victoria, date, 'YUL', today, rows);
+  };
+  afterEach(() => installPartners(null));
+
+  it('names the airport, the gateway and the airline, and the day the finder reaches it', () => {
+    const [c] = reach([BA]);
+    expect(c).toEqual({
+      code: 'SEZ', km: expect.any(Number), gateway: 'LHR', gatewayCity: 'London', carrier: 'BA', carrierName: 'British Airways', source: SRC, checked: '2026-10-01',
+      routeDay: '2026-10-08', acToGateway: true,
+    });
+    expect(c.km).toBeLessThan(15);
+  });
+
+  it('has no routeDay when Air Canada has no flight to the gateway (EK705 from Dubai), and says so', () => {
+    expect(reach([EK])).toEqual([expect.objectContaining({ gateway: 'DXB', gatewayCity: 'Dubai', routeDay: null, acToGateway: false })]);
+  });
+
+  it('respects the days a row operates: the nearest day within 3 that has a routing, never before today', () => {
+    // Sundays only: Thu 8 Oct has none, Sat 10 Oct (the Air Canada flight lands Sunday morning) does.
+    expect(reach([{ ...BA, days: '7' }])[0].routeDay).toBe('2026-10-10');
+    // Wednesdays only: the Tuesday 6 Oct departure works, unless that day is already past.
+    expect(reach([{ ...BA, days: '3' }])[0].routeDay).toBe('2026-10-06');
+    expect(reach([{ ...BA, days: '3' }], '2026-10-08', '2026-10-07')[0].routeDay).toBeNull();
+  });
+
+  it('one entry per gateway and airline, and only within 150 km', () => {
+    const qr: PartnerRow = { ...BA, carrier: 'QR', carrierName: 'Qatar Airways', no: 'QR1' };
+    expect(reach([BA, { ...BA, no: 'BA2065' }, qr]).map(c => c.carrier)).toEqual(['BA', 'QR']);
+    installPartners({ v: 1, rows: [BA] });
+    expect(partnerReach({ lat: 45.5, lng: -73.6 }, '2026-10-08', 'YUL', '2026-10-01', [BA])).toEqual([]);
+  });
+
+  it('is empty outside the 90 days a row applies', () => {
+    expect(reach([BA], '2026-09-30')).toEqual([]);
+    expect(reach([BA], '2026-12-31')).toEqual([]);
+  });
+
+  it('knows a place near an airport partner airlines fly to before the file is loaded', () => {
+    expect(nearPartnerAirport(victoria)).toBe(true);
+    expect(nearPartnerAirport({ lat: 45.5, lng: -73.6 })).toBe(false);
   });
 });

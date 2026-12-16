@@ -119,4 +119,5 @@ export const flight = {
   'flight.onDay.ac': 'Air Canada flight status',
   'flight.onDay.weather': 'Weather alerts (Environment Canada)',
   'flight.onDay.faa': 'US airport status (FAA)',
+  'flight.shareText': "Share flight details",
 } satisfies Messages;

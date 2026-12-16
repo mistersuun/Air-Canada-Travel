@@ -31,6 +31,8 @@ import { trips } from './trips';
 import { ui } from './ui';
 import { weekend } from './weekend';
 import { commute } from './commute';
+import { things } from './things';
+import { festivals } from './festivals';
 
 /** Area name → its messages. Every key of an area starts with '<area>.' (checked by i18n.spec.ts). */
 export const EN_AREAS = {
@@ -61,6 +63,8 @@ export const EN_AREAS = {
   ui,
   weekend,
   commute,
+  things,
+  festivals,
 } as const;
 
 export const EN = {
@@ -91,4 +95,6 @@ export const EN = {
   ...ui,
   ...weekend,
   ...commute,
+  ...things,
+  ...festivals,
 };

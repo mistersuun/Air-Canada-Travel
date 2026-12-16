@@ -1,0 +1,38 @@
+<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+  <page>
+    <title>Testville</title>
+    <ns>0</ns>
+    <id>1</id>
+    <revision>
+      <id>4242</id>
+      <text bytes="10" xml:space="preserve">{{pagebanner}}
+==See==
+{{see
+| name=Old Fort | alt=Fort Vieux | url=https://fort.example/ | email=
+| address=1 Rue | lat=12.5 | long=-61.25 | directions=
+| wikidata=Q123
+| content=A '''stone''' fort built in the [[18th century|1700s]]. It has a [https://x.example view] of the bay.&lt;ref&gt;cite&lt;/ref&gt; Entry is cheap, and there is a long second sentence that goes on and on and on to push the total length beyond the limit so that truncation has to cut it at a sentence boundary rather than mid word, which is what we want to check.
+}}
+{{see | name=No Coords Church | content=Quiet church. | url=http://insecure.example }}
+{{see | name= | content=nameless }}
+==Do==
+{{do
+| name=Boat trip | lat=12.51 | long=-61.26 | url=https://boats.example
+| content=Daily &amp; sunset sails.
+}}
+{{listing | type=do | name=Dive shop | content=Reef diving. {{unit|30|m}} depth.}}
+{{listing | type=eat | name=Restaurant | content=Nope}}
+{{sleep | name=Hotel}}
+See also [[Testville/Harbour]] and [[Testville/Harbour|the harbour]] and [[Testville/Old Town]].</text>
+    </revision>
+  </page>
+  <page>
+    <title>Testville/Harbour</title>
+    <ns>0</ns>
+    <id>2</id>
+    <revision>
+      <id>77</id>
+      <text xml:space="preserve">{{see | name=Lighthouse | lat=12.6 | long=-61.3 | content=Tall.}}</text>
+    </revision>
+  </page>
+</mediawiki>

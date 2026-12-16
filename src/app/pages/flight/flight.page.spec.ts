@@ -153,6 +153,25 @@ describe('FlightPage', () => {
     expect(el.querySelector('.acts + app-return-summary')).not.toBeNull();
   });
 
+  it('Share flight details sends a text with number, route, times and date, and no booking code or link', async () => {
+    configure({ showConnections: false });
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    try {
+      const { el, stable } = await render();
+      el.querySelector<HTMLButtonElement>('[data-share-flight]')!.click();
+      await stable();
+      expect(share).toHaveBeenCalledTimes(1);
+      const arg = share.mock.calls[0][0] as { title: string; text: string; url?: string };
+      expect(arg.text).toMatch(/^AC\d+ YUL \d{2}:\d{2} → LHR \d{2}:\d{2}(\+1)? · Wed, Oct 7\n/);
+      expect(arg.text).toContain('Not a booking');
+      expect(arg.url).toBeUndefined();
+      expect(arg.text).not.toMatch(/https?:/);
+    } finally {
+      Reflect.deleteProperty(navigator, 'share');
+    }
+  });
+
   it('If you miss this lists the later flight the same day', async () => {
     configure();
     const { el } = await render({ code: 'ATH' });

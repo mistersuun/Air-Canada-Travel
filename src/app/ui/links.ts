@@ -109,3 +109,8 @@ export function guidePath(): string[] {
 export function planPath(code: string): string[] {
   return ['/plan', code.toUpperCase()];
 }
+
+/** Command array for the From → To results `/search/:orig/:dest` (query: `?dep&ret&sort`). */
+export function searchPath(from: string, to: string): string[] {
+  return ['/search', from.toUpperCase(), to.toUpperCase()];
+}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Itinerary } from '../utils/connections';
 import {
-  calendarPath, destPath, flightPath, flightSlug, gatewayPath, matchSlug, planPath, reachPath, recoverPath, todayPath, tripImportPath,
+  calendarPath, destPath, flightPath, flightSlug, gatewayPath, matchSlug, planPath, reachPath, searchPath, recoverPath, todayPath, tripImportPath,
   tripPath, tripQuery, tripUrl, tripsPath,
 } from './links';
 
@@ -18,6 +18,7 @@ describe('ui/links', () => {
     expect(calendarPath()).toEqual(['/calendar']);
     expect(calendarPath('cun')).toEqual(['/calendar', 'CUN']);
     expect(planPath('lis')).toEqual(['/plan', 'LIS']);
+    expect(searchPath('yul', 'yvr')).toEqual(['/search', 'YUL', 'YVR']);
   });
 
   it('slugs itineraries', () => {

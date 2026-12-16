@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ApplicationRef, Component } from '@angular/core';
+import { ApplicationRef, Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
-import { Router, provideRouter } from '@angular/router';
+import { RedirectCommand, Router, provideRouter } from '@angular/router';
 import { resetScheduleSource, setScheduleSource, getCoverage } from '../data/schedule-index';
 import { FIXTURE_META, FIXTURE_ROUTES } from '../data/testing/schedule-fixtures';
 import { computeRoutes, hubStats } from '../utils/routes';
@@ -32,6 +32,10 @@ const TEST_ROUTES = [
   { path: '', component: BlankPage },
   { path: 'to/:code', component: BlankPage },
   { path: 'map', component: BlankPage },
+  { path: 'plan/:code', component: BlankPage },
+  { path: 'calendar/:code', component: BlankPage },
+  { path: 'flight/:code', component: BlankPage },
+  { path: 'bounce', canActivate: [() => new RedirectCommand(inject(Router).parseUrl('/map'), { replaceUrl: true })], component: BlankPage },
   { path: '**', redirectTo: '' },
 ];
 
@@ -44,8 +48,8 @@ async function settle(): Promise<void> {
   }
 }
 
-function setup(opts: { url?: string; storage?: Storage; now?: () => number } = {}) {
-  window.history.replaceState(null, '', `/${opts.url ?? ''}`);
+function setup(opts: { url?: string; storage?: Storage; now?: () => number; keepHistory?: boolean } = {}) {
+  if (!opts.keepHistory) window.history.replaceState(null, '', `/${opts.url ?? ''}`);
   const { spy, engine } = engineSpy();
   const clock = { now: NOW_MS };
   TestBed.configureTestingModule({
@@ -430,6 +434,140 @@ describe('AppStateService', () => {
       state.goBack(['/map']);
       await settle();
       expect(window.location.pathname).toBe('/map');
+    });
+
+    /** Waits for the popstate a history.back() raises, then for the router to settle. */
+    async function back(state: AppStateService): Promise<void> {
+      const popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      state.goBack(['/']);
+      await popped;
+      await settle();
+    }
+
+    it('a deep link with no history falls back by replacing the entry, so Back cannot ping-pong', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      await router.navigate(['/flight', 'LIS'], { replaceUrl: true });
+      await settle();
+      expect(state.canGoBack()).toBe(false);
+      const len = window.history.length;
+      state.goBack(['/to', 'LIS']);
+      await settle();
+      expect(window.location.pathname).toBe('/to/LIS');
+      expect(window.history.length).toBe(len);
+      expect(state.canGoBack()).toBe(false);
+      state.goBack(['/']);
+      await settle();
+      expect(window.location.pathname).toBe('/');
+      expect(window.history.length).toBe(len);
+    });
+
+    it('a popstate (browser or OS Back) decrements the in-app depth', async () => {
+      const { state } = await boot();
+      state.goToDestination('LHR');
+      await settle();
+      expect(state.canGoBack()).toBe(true);
+      const popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.back(); // the OS back gesture, not the in-app button
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/');
+      expect(state.canGoBack()).toBe(false);
+      // the in-app Back on the first entry now uses the fallback instead of leaving the app
+      state.goBack(['/map']);
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+    });
+
+    it('replaceUrl navigations do not change the depth', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      await router.navigate(['/map'], { replaceUrl: true });
+      await settle();
+      expect(state.canGoBack()).toBe(false);
+      state.goToDestination('LHR');
+      await settle();
+      await router.navigate(['/to', 'LIS'], { replaceUrl: true });
+      await settle();
+      await back(state);
+      expect(window.location.pathname).toBe('/map');
+      expect(state.canGoBack()).toBe(false);
+    });
+
+    it('stamps every entry with its own index, and tells Back from Forward after a reload', async () => {
+      const first = await boot();
+      const router = TestBed.inject(Router);
+      first.state.goToDestination('LHR');
+      await settle();
+      await router.navigate(['/map']);
+      await settle();
+      expect((window.history.state as { acIdx: number }).acIdx).toBe(2);
+      // A reload: a fresh app on the same history entry (the router's navigationId restarts at 1).
+      TestBed.resetTestingModule();
+      const env = setup({ url: 'map', keepHistory: true });
+      const r2 = TestBed.inject(Router);
+      r2.initialNavigation();
+      await settle();
+      expect(env.state.canGoBack()).toBe(true); // the trail of paths is gone, the entries beneath are known by their index
+      const len = window.history.length;
+      let popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.back();
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/to/LHR');
+      expect(env.state.canGoBack()).toBe(true);
+      popped = new Promise(r => window.addEventListener('popstate', r, { once: true }));
+      window.history.forward();
+      await popped;
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+      expect(env.state.canGoBack()).toBe(true);
+      // In-app Back twice walks the real entries down to Explore and writes nothing new.
+      await back(env.state);
+      expect(window.location.pathname).toBe('/to/LHR');
+      await back(env.state);
+      expect(window.location.pathname).toBe('/');
+      expect(env.state.canGoBack()).toBe(false);
+      expect(window.history.length).toBe(len);
+      expect((window.history.state as { acIdx: number }).acIdx).toBe(0);
+    });
+
+    it('a guard redirect with replaceUrl does not add an entry to the trail', async () => {
+      const { state, router } = await boot();
+      await router.navigate(['/bounce']);
+      await settle();
+      expect(window.location.pathname).toBe('/map');
+      expect(state.canGoBack()).toBe(false);
+      state.goToDestination('LHR');
+      await settle();
+      expect(state.canGoBack()).toBe(true);
+    });
+
+    it('goUp to the previous entry steps back and updates it in place (calendar Done to plan)', async () => {
+      const { state } = await boot();
+      const router = TestBed.inject(Router);
+      state.goToDestination('LIS');
+      await settle();
+      await router.navigate(['/plan', 'LIS'], { queryParams: { dep: '2026-10-05' } });
+      await settle();
+      await router.navigate(['/calendar', 'LIS']);
+      await settle();
+      const len = window.history.length;
+      await state.goUp(['/plan', 'LIS'], { queryParams: { dep: '2026-10-09' } });
+      await settle();
+      expect(window.location.pathname).toBe('/plan/LIS');
+      expect(new URLSearchParams(search()).get('dep')).toBe('2026-10-09');
+      // Change again and Done again: still the same two entries above the destination
+      for (let i = 0; i < 3; i++) {
+        await state.goUp(['/calendar', 'LIS']);
+        await settle();
+        expect(window.location.pathname).toBe('/calendar/LIS');
+        await state.goUp(['/plan', 'LIS'], { queryParams: { dep: '2026-10-1' + i } });
+        await settle();
+      }
+      expect(window.history.length).toBeLessThanOrEqual(len);
+      await back(state);
+      expect(window.location.pathname).toBe('/to/LIS');
     });
 
     it('a staged deep link counts as an in-app Back', async () => {

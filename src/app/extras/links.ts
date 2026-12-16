@@ -45,6 +45,11 @@ export function recapPath(tripId: string): string[] {
   return ['/trips', tripId, 'recap'];
 }
 
+/** Command array for `/places`. */
+export function placesPath(): string[] {
+  return ['/places'];
+}
+
 /** Command array for `/logbook`. */
 export function logbookPath(): string[] {
   return ['/logbook'];

@@ -8,6 +8,8 @@ import { AppStateService, NOW } from '../../state/app-state.service';
 import { PREFS_STORAGE } from '../../state/prefs.service';
 import { MemoryStorage } from '../../state/testing';
 import { toUtcMs } from '../../utils/time';
+import { THINGS_FIXTURE } from '../../things/testing/things-fixture';
+import { THINGS_FETCH } from '../../things/things';
 import { DestinationPage } from './destination.page';
 
 const NOW_MS = toUtcMs('2026-10-01', '12:00', 'America/Toronto');
@@ -85,5 +87,18 @@ describe('DestinationPage in French', () => {
     const bar = await render('LHR', { dep: '2026-10-02', ret: '2026-10-10' });
     expect(bar.text('[data-dates-text]')).toBe('2–10 oct. · 8 nuits');
     expect(bar.text('[data-dates-see]')).toBe('Voir les vols');
+  });
+
+  it('shows Things to do in French, with the English text marked', async () => {
+    TestBed.overrideProvider(THINGS_FETCH, { useValue: async () => THINGS_FIXTURE });
+    setLocale('fr');
+    const { el, text } = await render('LHR');
+    await new Promise(r => setTimeout(r, 0));
+    const sec = el.querySelector('[data-things-section]')!;
+    expect(sec.querySelector('h2')!.textContent).toBe('À voir et à faire à Londres');
+    expect(text('[data-things-section] [data-thing]')).toContain('Vieux fort');
+    expect(text('[data-things-section]')).toContain('Un fort de pierre.');
+    expect(text('[data-things-section]')).toContain('Church (en anglais)Quiet church.');
+    expect(text('[data-things-credit]').replace(/[\u00a0\u202f]/g, ' ')).toContain('Source : articles Wikivoyage :');
   });
 });

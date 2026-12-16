@@ -43,7 +43,29 @@
       "resources": {
         "files": [
           "/data/cities.json",
-          "/data/airport-info.json"
+          "/data/airport-info.json",
+          "/data/airports.json",
+          "/data/partners.json"
+        ]
+      }
+    },
+    {
+      "name": "things",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/data/things/*.json"
+        ]
+      }
+    },
+    {
+      "name": "festivals",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/data/events/*.json"
         ]
       }
     },

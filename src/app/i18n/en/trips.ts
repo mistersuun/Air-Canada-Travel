@@ -464,4 +464,5 @@ export const trips = {
   'trips.events.prices': '. Prices and availability are on their site.',
   'trips.events.looking': 'Looking…',
   'trips.events.none': 'No events listed',
+  'trips.page.places': "Places I've been",
 } satisfies Messages;

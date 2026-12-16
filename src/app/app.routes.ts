@@ -154,6 +154,11 @@ export const routes: Routes = [
     title: 'shell.title.logbook',
   },
   {
+    path: 'places',
+    loadComponent: () => import('./pages/places/places.page').then(m => m.PlacesPage),
+    title: 'shell.title.places',
+  },
+  {
     path: 'profile',
     loadComponent: () => import('./pages/profile/profile.page').then(m => m.ProfilePage),
     title: 'shell.title.profile',

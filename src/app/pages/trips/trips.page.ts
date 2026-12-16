@@ -3,7 +3,7 @@ import { Router, RouterLink } from '@angular/router';
 import { t, type MsgKey } from '../../i18n/t';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
 import { PlaceSearchComponent } from '../../places/ui/place-search.component';
-import { logbookPath } from '../../extras/links';
+import { logbookPath, placesPath } from '../../extras/links';
 import type { Place } from '../../trips/model';
 import { reachPath } from '../../ui/links';
 import { airportTz } from '../../utils/airports';
@@ -47,6 +47,7 @@ export const STARRED_PREVIEW = 3;
       <nav class="tp__links" [attr.aria-label]="t('trips.page.linksAria')">
         <a routerLink="/saved" [queryParams]="state.globalParams()" data-link-saved>{{ t('trips.page.saved') }}</a>
         <a [routerLink]="logbookLink" [queryParams]="state.globalParams()" data-link-logbook>{{ t('trips.page.logbook') }}</a>
+        <a [routerLink]="placesLink" [queryParams]="state.globalParams()" data-link-places>{{ t('trips.page.places') }}</a>
       </nav>
       @if (newOpen()) {
         <app-glass-sheet [title]="t('trips.page.newTitle')" [open]="true" (closed)="newOpen.set(false)">
@@ -123,7 +124,7 @@ export const STARRED_PREVIEW = 3;
     .tp { max-width: 600px; margin-inline: auto; display: flex; flex-direction: column; gap: 12px; }
     .tp__hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .tp__hd .ui-btn { min-height: 44px; flex: none; }
-    .tp__links { display: flex; gap: 18px; margin: -4px 2px 0; }
+    .tp__links { display: flex; flex-wrap: wrap; gap: 0 18px; margin: -4px 2px 0; }
     .tp__links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink-2); }
     .tp__np { margin: 0 0 10px; }
     .tp__ttl { font-size: 30px; margin: 6px 2px 2px; }
@@ -169,6 +170,7 @@ export class TripsPage {
   protected readonly destPath = destPath;
   private readonly router = inject(Router);
   protected readonly logbookLink = logbookPath();
+  protected readonly placesLink = placesPath();
   protected readonly newOpen = signal(false);
 
   protected readonly active = this.trips.activeTrips;

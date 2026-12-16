@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { placesPath } from '../../extras/links';
 import { formatNumber, t } from '../../i18n/t';
 import { IconComponent } from '../../components/shared/icons.component';
 import { scheduleDetail } from '../../logbook/resolve';
@@ -25,7 +27,7 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
 @Component({
   selector: 'app-logbook-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent],
+  imports: [HomeButtonComponent, IconComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare lb">
@@ -34,6 +36,8 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
         <h1 class="ui-h3">{{ t('logbook.title') }}</h1>
         <app-home-button />
       </header>
+
+      <a class="lb__places" [routerLink]="placesLink" [queryParams]="state.globalParams()" data-link-places>{{ t('logbook.places.title') }} <span aria-hidden="true">›</span></a>
 
       @let s = stats();
       @if (s.flights === 0) {
@@ -140,6 +144,7 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
     .lb { max-width: 600px; margin-inline: auto; display: flex; flex-direction: column; }
     .lb__head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 12px; margin-bottom: 4px; }
     .lb__head h1 { margin: 0; text-align: center; }
+    .lb__places { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; color: var(--blue); align-self: flex-start; }
     .lb__lbl { margin: 22px 4px 8px; font-size: 10.5px; }
     .lb__empty { padding: 16px; margin-top: 12px; display: grid; gap: 4px; }
     .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
@@ -189,7 +194,8 @@ export class LogbookPage {
   /** The unit symbol, the same in both languages. */
   protected readonly km = 'km';
   private readonly trips = inject(TripsService);
-  private readonly state = inject(AppStateService);
+  protected readonly state = inject(AppStateService);
+  protected readonly placesLink = placesPath();
   private readonly prefs = inject(PrefsService);
 
   private readonly flights = computed(() => boardedFlights({ outcomes: this.trips.outcomes() }, this.trips.trips(), scheduleDetail));

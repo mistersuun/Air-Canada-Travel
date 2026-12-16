@@ -6,6 +6,8 @@ import { Router, RouterLink, type NavigationExtras, type Params } from '@angular
 import { t } from '../../i18n/t';
 import { AppStateService } from '../../state/app-state.service';
 import { ShareService } from '../../state/share.service';
+import { flightShareText, flightShareTitle } from '../../share/flight-share-text';
+import { shareText } from '../../share/share-out';
 import { airportTz, findDestination } from '../../utils/airports';
 import { allItineraries, findAlternatives, type Itinerary } from '../../utils/connections';
 import { buildIcs, downloadIcs, icsFilename } from '../../utils/ics';
@@ -110,6 +112,9 @@ export { homeByFor } from '../../planner/round-trip';
             <div class="acts">
               <button type="button" class="ui-btn ui-btn--dark" (click)="exportIcs()">
                 <app-icon name="calendar" [size]="17" /> {{ t('flight.addCal') }}
+              </button>
+              <button type="button" class="ui-btn ui-btn--ghost" data-share-flight (click)="shareDetails()">
+                <app-icon name="share" [size]="17" /> {{ t('flight.shareText') }}
               </button>
               <a class="ui-btn ui-btn--ghost" [routerLink]="calendarLink()" [queryParams]="calendarParams()">{{ t('flight.changeDates') }}</a>
               @if (tripAction(); as a) {
@@ -534,6 +539,15 @@ export class FlightPage {
 
   protected share(): void {
     void this.sharer.share(`${this.destCity()} · ${this.dayLabel()}`);
+  }
+
+  /** Flight number, route, scheduled local times and date as text: no booking code, no live position. */
+  protected async shareDetails(): Promise<void> {
+    const it = this.current();
+    if (!it) return;
+    const out = await shareText(flightShareText(it, this.state.timeFormat()), flightShareTitle(it));
+    if (out === 'copied') this.state.flash(t('share.flight.copied'));
+    else if (out === 'failed') this.state.flash(t('share.flight.failed'));
   }
 
   /**

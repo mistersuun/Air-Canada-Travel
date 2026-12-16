@@ -76,4 +76,5 @@ export const shell = {
   'shell.onboarding.offlineText': 'Schedules, your trips and boarding passes are saved on this phone, so they open without a signal.',
   'shell.onboarding.installText':
     "Add it to your Home Screen to open it like an app: in your browser's share or menu, choose Add to Home Screen.",
+  'shell.title.places': "Places I've been · Routes",
 } satisfies Messages;

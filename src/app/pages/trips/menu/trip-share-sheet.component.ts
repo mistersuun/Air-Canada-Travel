@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { t, type MsgKey } from '../../../i18n/t';
 import { AppStateService } from '../../../state/app-state.service';
 import type { Trip } from '../../../trips/model';
 import { TripsService } from '../../../trips/trips.service';
 import { GlassSheetComponent } from '../../../ui/glass-sheet.component';
 import { GroupSectionComponent } from '../../../group/ui/group-section.component';
+import { QrLinkComponent } from '../../../ui/qr-link.component';
 import { ShareEntryComponent } from '../../../share/ui/share-entry.component';
 
 const TOO_LARGE: MsgKey = 'trips.share.tooLarge';
@@ -18,7 +19,7 @@ const TOO_LARGE: MsgKey = 'trips.share.tooLarge';
 @Component({
   selector: 'app-trip-share-sheet',
   standalone: true,
-  imports: [GlassSheetComponent, GroupSectionComponent, ShareEntryComponent],
+  imports: [GlassSheetComponent, GroupSectionComponent, ShareEntryComponent, QrLinkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-glass-sheet [title]="t('trips.share.title', { name: trip().name })" [open]="true" (closed)="closed.emit()">
@@ -36,6 +37,7 @@ const TOO_LARGE: MsgKey = 'trips.share.tooLarge';
                       [value]="trip().party.splitNote" (change)="saveSplit($any($event.target).value)"></textarea>
           </label>
           <button type="button" class="ui-btn ui-btn--sm ui-btn--dark ts__copy" data-copy (click)="copyLink()" [disabled]="busy()">{{ t('trips.share.copy') }}</button>
+          @if (snapshotUrl(); as u) { <app-qr-link [url]="u" [note]="t('share.qr.note.snapshot')" data-qr-snapshot /> }
         </section>
 
         <section class="grp" data-share-image>
@@ -85,6 +87,10 @@ export class TripShareSheetComponent {
    * await some browsers (Safari, iOS) no longer treat the call as a user gesture.
    */
   private readonly link = signal<{ url: string } | 'too-large' | null>(null);
+  protected readonly snapshotUrl = computed(() => {
+    const l = this.link();
+    return l && l !== 'too-large' ? l.url : '';
+  });
   private building: Promise<void> = Promise.resolve();
   private buildSeq = 0;
 

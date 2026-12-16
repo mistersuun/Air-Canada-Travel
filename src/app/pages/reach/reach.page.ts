@@ -209,6 +209,9 @@ type Editing = 'dep' | 'home' | 'hub';
                 <input type="checkbox" [checked]="p().hubs" (change)="set({ hubs: $any($event.target).checked })">
                 {{ t('places.reach.includeHubs') }}
               </label>
+            } @else if (thingsCode(); as tc) {
+              <!-- A served city with a nonstop that day: the ways-there list is hidden, but its Things to do still show. -->
+              <app-things-card card [code]="tc" [place]="placeName()" data-reach-things />
             }
           }
         }

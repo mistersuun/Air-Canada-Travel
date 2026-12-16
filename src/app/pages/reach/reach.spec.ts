@@ -172,7 +172,7 @@ function configure(store = new MemoryStorage(), ground: unknown = null) {
       { provide: CITIES_FETCH, useValue: async () => FIXTURE_CITIES_FILE },
       { provide: GROUND_FETCH, useValue: async () => structuredClone(ground) },
       { provide: PARTNERS_FETCH, useValue: async () => ({ v: 1, rows: partnerRows }) },
-      { provide: THINGS_FETCH, useValue: async (c: string) => (c === 'SEZ' ? THINGS_FIXTURE : null) },
+      { provide: THINGS_FETCH, useValue: async (c: string) => (c === 'SEZ' || c === 'LIS' ? THINGS_FIXTURE : null) },
     ],
   });
 }
@@ -325,6 +325,16 @@ describe('ReachPage', () => {
     const served = h.routeNativeElement!.querySelector('[data-served]');
     expect(served).not.toBeNull();
     expect(served!.querySelector('a')).toBeNull();
+  });
+
+  it('still shows Things to do for a served city on a day it has a nonstop (the ways-there list is hidden then)', async () => {
+    configure();
+    const h = await RouterTestingHarness.create();
+    await h.navigateByUrl('/reach/gn-2267057?dep=2026-10-08&home=2026-10-13T22:00&hub=YUL');   // AC812 YUL-LIS flies Thursdays
+    await settle(h);
+    const el = h.routeNativeElement!;
+    expect(text(el.querySelector('[data-served]')!)).toContain('No need to go through another airport');
+    expect(el.querySelector('[data-reach-things] [data-thing]')).not.toBeNull();
   });
 
   it('lists the gateways for Seville with Estimated tags, the greyed OPO row and the checkbox', async () => {

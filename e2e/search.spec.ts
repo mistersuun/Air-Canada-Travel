@@ -146,9 +146,18 @@ test.describe('search card at 375px', () => {
 
   test('a long list shows 12 cards and "Show N more": YVR to YYZ', async ({ page }) => {
     await seedOnboarded(page);
-    const dep = addDaysKey(new Date().toISOString().slice(0, 10), 14);
-    await page.goto(`/search/YVR/YYZ?dep=${dep}`);
+    // How many itineraries a day has (nonstops plus connections) moves with the timetable and the weekday, so
+    // take the first day in the fortnight from two weeks out that has more than one page of them.
     const cards = page.locator('[data-list="out"] [data-card]');
+    const start = addDaysKey(new Date().toISOString().slice(0, 10), 14);
+    let found = false;
+    for (let i = 0; i < 14 && !found; i++) {
+      await page.goto(`/search/YVR/YYZ?dep=${addDaysKey(start, i)}`);
+      await expect(cards.first()).toBeVisible();
+      await expect(page.locator('[data-section="out"]')).toBeVisible();
+      found = (await page.locator('[data-section="out"] [data-show-more]').count()) > 0;
+    }
+    expect(found, 'no day in the fortnight from two weeks out has more than 12 YVR to YYZ itineraries').toBe(true);
     await expect(cards).toHaveCount(12);
     const more = page.locator('[data-section="out"] [data-show-more]');
     await expect(more).toContainText(/^Show \d+ more$/);

@@ -60,6 +60,16 @@
       }
     },
     {
+      "name": "festivals",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": [
+          "/data/events/*.json"
+        ]
+      }
+    },
+    {
       "name": "vendor",
       "installMode": "prefetch",
       "updateMode": "prefetch",

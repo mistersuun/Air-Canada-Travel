@@ -42,6 +42,7 @@ import { DestClimateComponent } from './dest-climate.component';
 import { DestForecastComponent } from './dest-forecast.component';
 import { DestWeatherLineComponent } from './dest-weather-line.component';
 import { EventsCardComponent } from '../../events/events-card.component';
+import { FestivalsCardComponent } from '../../festivals/festivals-card.component';
 import { ThingsCardComponent } from '../../things/things-card.component';
 import { ThingsService, hasThingsFile } from '../../things/things';
 import { DestReferenceComponent } from '../../reference/dest-reference.component';
@@ -93,7 +94,7 @@ const AC_URL = 'https://www.aircanada.com/';
   imports: [
     RouterLink, IconComponent, SegComponent, RouteMapComponent, DestPhotoComponent, DestTimelineComponent,
     DayCountStripComponent, StayChipsComponent, DestTripActionsComponent, DestCompareButtonComponent, DestHomeByComponent, ProvenanceTagComponent, DestClimateComponent, DestForecastComponent, DestWeatherLineComponent,
-    DestReferenceComponent, EventsCardComponent, ThingsCardComponent,
+    DestReferenceComponent, EventsCardComponent, FestivalsCardComponent, ThingsCardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -375,6 +376,7 @@ const AC_URL = 'https://www.aircanada.com/';
           <app-dest-climate [code]="code()" [dateKey]="climateDay()" />
           <app-dest-forecast [code]="code()" [dateKey]="climateDay()" />
           <app-events-card [code]="code()" [from]="eventsFrom()" [to]="eventsTo()" />
+          <app-festivals-card [code]="code()" [from]="eventsFrom()" [to]="eventsTo()" />
           @if (fact(); as f) { <p class="ui-sub fact" data-fact><b>{{ t('dest.didYouKnow') }}</b> · {{ f }}</p> }
         </section>
       </div>

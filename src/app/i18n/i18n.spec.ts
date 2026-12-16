@@ -13,7 +13,7 @@ import { departWindowLabel, regionLabel, tripLengthLabel, typeLabel } from './la
  * Add a key here only when the French really is the same text.
  */
 const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
-  'share.flight.line',
+  'share.flight.line', 'festivals.cat.arts',
   'settings.language.en', 'settings.language.fr', 'settings.theme.auto', 'settings.photo',
   'shell.title.home', 'shell.title.page', 'planner.search.titleRoute', 'planner.search.cell',
   'planner.search.alliance.star', 'planner.search.alliance.skyteam', 'planner.search.alliance.oneworld',

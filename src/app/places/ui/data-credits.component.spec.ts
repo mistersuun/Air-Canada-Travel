@@ -31,6 +31,20 @@ describe('DataCreditsComponent', () => {
     ]);
   });
 
+  it('credits Wikidata (CC0), Que faire à Paris (ODbL), Ticketmaster and Nager.Date', () => {
+    const f = TestBed.createComponent(DataCreditsComponent);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    const fest = el.querySelector('[data-credit-festivals]')!;
+    expect(fest.textContent!.replace(/\s+/g, ' ')).toContain('Festivals and events Festivals from Wikidata (CC0) and events in Paris from Que faire à Paris (ODbL 1.0).');
+    expect([...fest.querySelectorAll('a')].map(a => a.href)).toEqual([
+      'https://www.wikidata.org/', 'https://creativecommons.org/publicdomain/zero/1.0/',
+      'https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/', 'https://opendatacommons.org/licenses/odbl/1-0/',
+    ]);
+    expect(el.querySelector('[data-live-events-credit] a')!.getAttribute('href')).toBe('https://developer.ticketmaster.com/');
+    expect(el.querySelector('[data-holidays-credit] a')!.getAttribute('href')).toBe('https://date.nager.at/');
+  });
+
   afterEach(() => resetRouteNetworkSource());
 
   it('credits the route list to Wikipedia (CC BY-SA 4.0) and OurAirports, with the checked date', () => {

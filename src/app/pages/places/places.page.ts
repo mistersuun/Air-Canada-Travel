@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { geoNaturalEarth1, geoPath } from 'd3-geo';
 import { HomeButtonComponent } from '../../components/shared/home-button.component';
 import { IconComponent } from '../../components/shared/icons.component';
+import { intlLocale } from '../../i18n/locale';
 import { formatNumber, t } from '../../i18n/t';
 import { scheduleDetail } from '../../logbook/resolve';
 import { boardedFlights } from '../../logbook/logbook';
@@ -42,9 +43,9 @@ const MAP_H = 330;
 
       @if (view().years.length) {
         <div class="pl__years" role="group" [attr.aria-label]="t('logbook.places.year')" data-years>
-          <button type="button" class="chip" [attr.aria-pressed]="year() === null" data-year="all" (click)="year.set(null)">{{ t('logbook.places.allYears') }}</button>
+          <button type="button" class="chip" [attr.aria-pressed]="effectiveYear() === null" data-year="all" (click)="year.set(null)">{{ t('logbook.places.allYears') }}</button>
           @for (y of view().years; track y) {
-            <button type="button" class="chip" [attr.aria-pressed]="year() === y" [attr.data-year]="y" (click)="year.set(y)">{{ y }}</button>
+            <button type="button" class="chip" [attr.aria-pressed]="effectiveYear() === y" [attr.data-year]="y" (click)="year.set(y)">{{ y }}</button>
           }
         </div>
       }
@@ -190,11 +191,17 @@ export class PlacesPage {
 
   private readonly flights = computed(() => boardedFlights({ outcomes: this.trips.outcomes() }, this.trips.trips(), scheduleDetail));
   private readonly flown = computed(() => flownCountries(this.flights()));
-  protected readonly view = computed(() => {
-    const all = placesView(this.flights(), null, this.prefs(), this.appPrefs.hub());
-    // A year that no longer has flights falls back to all years.
+  /** The hub, and the home airport of every trip (a trip can start from somewhere else), to leave off when asked. */
+  private readonly homes = computed(() => [...new Set([this.appPrefs.hub(), ...this.trips.trips().map(t => t.homeAirport)].filter(Boolean))]);
+  private readonly allYears = computed(() => placesView(this.flights(), null, this.prefs(), this.homes()));
+  /** The selected year, or null (all years) when it no longer has flights: what the page and the image show. */
+  protected readonly effectiveYear = computed(() => {
     const y = this.year();
-    return y && !all.years.includes(y) ? all : placesView(this.flights(), y, this.prefs(), this.appPrefs.hub());
+    return y && this.allYears().years.includes(y) ? y : null;
+  });
+  protected readonly view = computed(() => {
+    const y = this.effectiveYear();
+    return y ? placesView(this.flights(), y, this.prefs(), this.homes()) : this.allYears();
   });
 
   private readonly projection = computed(() => geoNaturalEarth1().rotate([-10, 0]).fitExtent([[4, 4], [MAP_W - 4, MAP_H - 4]], { type: 'Sphere' }));
@@ -218,7 +225,7 @@ export class PlacesPage {
     return ALL_COUNTRIES
       .map(iso2 => ({ iso2, name: countryLabel(iso2), on: isCounted(prefs, iso2, flown) }))
       .filter(c => !q || c.name.toLowerCase().includes(q) || c.iso2.toLowerCase() === q)
-      .sort((a, b) => Number(b.on) - Number(a.on) || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(b.on) - Number(a.on) || a.name.localeCompare(b.name, intlLocale()));
   });
 
   constructor() {
@@ -244,7 +251,7 @@ export class PlacesPage {
 
   protected async share(): Promise<void> {
     const v = this.view();
-    const year = this.year();
+    const year = this.effectiveYear();
     const { flags, codes } = flagsOf(v.countries.map(c => c.iso2));
     this.busy.set(true);
     try {

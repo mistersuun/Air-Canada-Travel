@@ -10,7 +10,7 @@ const PHONE = { width: 375, height: 812 };
 const NOON = Date.parse('2027-01-12T15:00:00Z');
 
 const FILE = {
-  v: 1, code: 'LIS', generatedAt: '2026-12-16T05:20:00Z',
+  v: 1, code: 'LIS', generatedAt: '2026-12-16T05:20:00Z', datedUntil: '2027-06-17',
   sources: [{ id: 'wikidata' }, { id: 'paris' }],
   recurring: [
     { id: 'Q1', name: { en: 'Harbour Jazz Festival', fr: 'Festival de jazz du port' }, month: 7, category: 'jazz festival', url: 'https://jazz.example/' },
@@ -43,18 +43,20 @@ test.describe('in English', () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toContainText('January');
     await expect(rows.nth(0)).toContainText('Winter Lights');
-    await expect(rows.nth(0).locator('[data-festival-during]')).toHaveText('During your dates');
+    await expect(rows.nth(0).locator('[data-festival-samemonth]')).toHaveText('Same month as your dates');
     await expect(rows.nth(1)).toContainText('July');
-    await expect(rows.nth(1).locator('[data-festival-during]')).toHaveCount(0);
+    await expect(rows.nth(1).locator('[data-festival-samemonth]')).toHaveCount(0);
     await expect(rows.nth(2)).toContainText('Month not listed');
     await expect(rows.nth(1).locator('a')).toHaveAttribute('href', 'https://jazz.example/');
     // Dated events: only the ones on the shown dates.
     await expect(card.locator('[data-dated-event]')).toHaveCount(1);
     await expect(card.locator('[data-dated-event]')).toContainText('Salon du livre');
     await expect(card.locator('[data-dated-event]')).toContainText('Grand Palais');
+    await expect(card.locator('[data-dated-event]')).not.toContainText('(in French)');
+    await expect(card.locator('[data-dated-lang]')).toContainText('Titles are in French');
     const credit = card.locator('[data-festivals-credit]');
     await expect(credit).toContainText('Festivals from Wikidata (CC0)');
-    await expect(credit).toContainText('Events from Que faire à Paris (ODbL)');
+    await expect(credit).toContainText('Events: Ville de Paris, Que faire à Paris, Open Database License (ODbL). This extract is shared under the same licence.');
     await expect(credit.locator('a[href="https://www.wikidata.org/"]')).toBeVisible();
     // Links are at least 44 px tall.
     expect((await rows.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -71,7 +73,7 @@ test.describe('in French', () => {
     await expect(card.getByText('Festivals et événements', { exact: true })).toBeVisible();
     const rows = card.locator('[data-festival]');
     await expect(rows.nth(0)).toContainText('janvier');
-    await expect(rows.nth(0)).toContainText('Pendant vos dates');
+    await expect(rows.nth(0)).toContainText('Même mois que vos dates');
     await expect(rows.nth(1)).toContainText('Festival de jazz du port');
     await expect(rows.nth(2)).toContainText('Mois non précisé');
     await expect(card.locator('[data-festivals-credit]')).toContainText('Festivals tirés de');

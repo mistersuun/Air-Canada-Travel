@@ -6,7 +6,7 @@ import { ThingsService } from '../things/things';
 import { airportTz } from '../utils/airports';
 import { formatKey, todayKey } from '../utils/time';
 import {
-  CC0_URL, FestivalsService, ODBL_URL, PARIS_DATA_URL, WIKIDATA_URL, categoryKey, datedInRange, duringRange, festivalLink, monthsOfRange,
+  CC0_URL, FestivalsService, ODBL_URL, PARIS_DATA_URL, WIKIDATA_URL, beyondDatedHorizon, categoryKey, datedInRange, duringRange, festivalLink, monthsOfRange,
   shownName, sortRecurring, wikivoyageEventsLink,
 } from './festivals';
 
@@ -15,7 +15,7 @@ const PAGE = 5;
 
 /**
  * "Festivals & events" for a destination: annual festivals from Wikidata (the month where a source states it,
- * the ones in the month(s) of the dates first and marked in words), and for Paris dated events on the dates.
+ * the ones in the same month as the dates first and marked in words), and for Paris dated events on the dates.
  * Renders nothing without a file (unavailable is not an error). Each source is credited under the list.
  * Reads the Wikivoyage link from the Things to do file only if it is already loaded (it fetches nothing else).
  */
@@ -35,9 +35,8 @@ const PAGE = 5;
               <li class="fe__i" data-festival [attr.data-during]="r.during ? '' : null">
                 <span class="fe__m" [class.is-unknown]="!r.month" data-festival-month>{{ r.month || t('festivals.monthUnknown') }}</span>
                 <span aria-hidden="true"> · </span>
-                <a class="fe__a" [href]="r.url" target="_blank" rel="noopener">{{ r.name }}<span class="ui-visually-hidden"> {{ t('festivals.newTab') }}</span></a>
-                @if (r.other) { <span class="fe__x ui-sub">{{ r.otherNote }}</span> }
-                @if (r.during) { <span class="fe__tag" data-festival-during>{{ t('festivals.during') }}</span> }
+                <a class="fe__a" [href]="r.url" target="_blank" rel="noopener" [attr.lang]="r.other ? r.lang : null">{{ r.name }}<span class="ui-visually-hidden"> {{ t('festivals.newTab') }}</span></a>
+                @if (r.during) { <span class="fe__tag" data-festival-samemonth>{{ t('festivals.sameMonth') }}</span> }
                 @if (r.category) { <span class="fe__x ui-sub">{{ r.category }}</span> }
               </li>
             }
@@ -47,7 +46,7 @@ const PAGE = 5;
               {{ allRows() ? t('festivals.less') : t('festivals.more', { n: rows().length - PAGE }) }}
             </button>
           }
-          <p class="fe__n ui-sub">{{ t('festivals.note') }}</p>
+          <p class="fe__n ui-sub">{{ t('festivals.note') }}@if (recurringLangNote(); as ln) { {{ ln }} }</p>
         }
 
         @if (datedRows().length) {
@@ -57,19 +56,24 @@ const PAGE = 5;
               <li class="fe__i" data-dated-event>
                 <span class="fe__m tn">{{ e.when }}</span>
                 <span aria-hidden="true"> · </span>
-                <a class="fe__a" [href]="e.url" target="_blank" rel="noopener">{{ e.name }}<span class="ui-visually-hidden"> {{ t('festivals.newTab') }}</span></a>
-                @if (e.other) { <span class="fe__x ui-sub">{{ e.otherNote }}</span> }
+                <a class="fe__a" [href]="e.url" target="_blank" rel="noopener" [attr.lang]="e.other ? e.lang : null">{{ e.name }}<span class="ui-visually-hidden"> {{ t('festivals.newTab') }}</span></a>
                 @if (e.venue) { <span class="fe__x ui-sub">{{ e.venue }}</span> }
               </li>
             }
           </ul>
+          @if (datedLangNote(); as ln) { <p class="fe__n ui-sub" data-dated-lang>{{ ln }}</p> }
+          @if (pastHorizon(); as until) { <p class="fe__n ui-sub" data-dated-until>{{ t('festivals.listedUntil', { date: until }) }}</p> }
           @if (datedRows().length > PAGE) {
             <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm fe__more" (click)="allDated.set(!allDated())" [attr.aria-expanded]="allDated()" data-dated-more>
               {{ allDated() ? t('festivals.less') : t('festivals.more', { n: datedRows().length - PAGE }) }}
             </button>
           }
         } @else if (d.dated.length && rangeKnown()) {
-          <p class="fe__n ui-sub" data-dated-none>{{ t('festivals.noEvents') }}</p>
+          @if (pastHorizon(); as until) {
+            <p class="fe__n ui-sub" data-dated-until>{{ t('festivals.listedUntil', { date: until }) }}</p>
+          } @else {
+            <p class="fe__n ui-sub" data-dated-none>{{ t('festivals.noEvents') }}</p>
+          }
         }
 
         @if (wikivoyage(); as wv) {
@@ -81,7 +85,7 @@ const PAGE = 5;
             @if (s.id === 'wikidata') {
               {{ t('festivals.credit.festivals') }} <a [href]="wikidata" target="_blank" rel="noopener">{{ wikidataName }}</a> (<a [href]="cc0" target="_blank" rel="noopener license">{{ cc0Name }}</a>).
             } @else {
-              {{ t('festivals.credit.events') }} <a [href]="paris" target="_blank" rel="noopener">{{ parisName }}</a> (<a [href]="odbl" target="_blank" rel="noopener license">{{ odblName }}</a>).
+              {{ t('festivals.credit.events') }} <a [href]="paris" target="_blank" rel="noopener">{{ parisName }}</a>, <a [href]="odbl" target="_blank" rel="noopener license">{{ t('festivals.credit.odbl') }}</a>. {{ t('festivals.credit.share') }}
             }
           }
           @if (dateLabel(); as dl) { {{ t('festivals.credit.date', { date: dl }) }} }
@@ -131,7 +135,6 @@ export class FestivalsCardComponent {
   protected readonly wikidataName = 'Wikidata';
   protected readonly cc0Name = 'CC0';
   protected readonly parisName = 'Que faire à Paris';   // i18n-ignore
-  protected readonly odblName = 'ODbL';
   protected readonly allRows = signal(false);
   protected readonly allDated = signal(false);
 
@@ -152,7 +155,7 @@ export class FestivalsCardComponent {
       const n = shownName(f.name);
       const ck = categoryKey(f.category);
       return {
-        id: f.id, name: n.name, other: n.other, otherNote: n.other ? t(n.name === f.name.fr ? 'festivals.inFrench' : 'festivals.inEnglish') : '',
+        id: f.id, name: n.name, other: n.other, lang: n.name === f.name.fr ? 'fr' : 'en',
         month: f.month ? monthName(f.month) : null,
         during: duringRange(f, months),
         category: ck ? t(`festivals.cat.${ck}`) : null,
@@ -169,10 +172,18 @@ export class FestivalsCardComponent {
     return datedInRange(d.dated, this.from(), this.to(), today).map(e => {
       const n = shownName(e.name);
       return {
-        id: e.id, name: n.name, other: n.other, otherNote: n.other ? t(n.name === e.name.fr ? 'festivals.inFrench' : 'festivals.inEnglish') : '',
+        id: e.id, name: n.name, other: n.other, lang: n.name === e.name.fr ? 'fr' : 'en',
         when: whenLabel(e.start, e.end), venue: e.venue, url: e.url,
       };
     });
+  });
+  /** One section note instead of a flag on every row: the titles shown in the other language. */
+  protected readonly recurringLangNote = computed(() => langNote(this.rows()));
+  protected readonly datedLangNote = computed(() => langNote(this.datedRows()));
+  /** The last day the dated list covers, when the dates end after it (so "nothing listed" would be wrong). */
+  protected readonly pastHorizon = computed(() => {
+    const d = this.doc();
+    return d?.datedUntil && beyondDatedHorizon(d, this.to()) ? formatKey(d.datedUntil, { month: 'short', day: 'numeric', year: 'numeric' }) : null;
   });
   protected readonly shownDated = computed(() => (this.allDated() ? this.datedRows() : this.datedRows().slice(0, PAGE)));
 
@@ -182,6 +193,12 @@ export class FestivalsCardComponent {
       untracked(() => { this.allRows.set(false); this.allDated.set(false); void this.svc.ensureLoaded(code); });
     });
   }
+}
+
+function langNote(rows: readonly { other: boolean; lang: string }[]): string | null {
+  const other = rows.filter(r => r.other);
+  if (!other.length) return null;
+  return t(other.every(r => r.lang === 'fr') ? 'festivals.titlesFrench' : 'festivals.titlesEnglish');
 }
 
 function monthName(m: number): string {

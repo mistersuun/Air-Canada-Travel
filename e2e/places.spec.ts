@@ -91,17 +91,13 @@ test('the share sheet shows a QR code for a link, with its text and who can see 
   await qr.getByRole('button', { name: 'Show QR code' }).click();
   const box = qr.locator('[data-qr]');
   await expect(box).toBeVisible();
-  await expect(box.locator('[data-qr-code], [data-qr-large]')).toBeVisible();
-  const tooLong = await box.locator('[data-qr-large]').count();
-  if (tooLong) {
-    await expect(box.locator('[data-qr-large]')).toContainText('too long');
-  } else {
-    await expect(box.locator('[data-qr-code] svg')).toBeVisible();
-    const size = await box.locator('[data-qr-code]').boundingBox();
-    expect(size!.width).toBeGreaterThanOrEqual(240);
-    await expect(box.locator('[data-qr-link]')).toContainText('/trips/import#t=');
-    await expect(box.locator('[data-qr-note]')).toContainText('Anyone who scans this code');
-  }
+  // A short link: the code is drawn (the "too long" message would mean the check below is not the one under test).
+  await expect(box.locator('[data-qr-large]')).toHaveCount(0);
+  await expect(box.locator('[data-qr-code] svg')).toBeVisible();
+  const size = await box.locator('[data-qr-code]').boundingBox();
+  expect(size!.width).toBeGreaterThanOrEqual(240);
+  await expect(box.locator('[data-qr-link]')).toContainText('/trips/import#t=');
+  await expect(box.locator('[data-qr-note]')).toContainText('Anyone who scans this code');
   await qr.getByRole('button', { name: 'Hide QR code' }).click();
   await expect(box).toHaveCount(0);
   expect(requests.filter(u => /^https?:/.test(u) && !u.includes('open-meteo'))).toEqual([]);

@@ -5,7 +5,7 @@ import { FESTIVALS_FIXTURE } from './testing/festivals-fixture';
 import { THINGS_FIXTURE } from '../things/testing/things-fixture';
 import { decodeThings } from '../things/things';
 import {
-  FESTIVALS_FETCH, FestivalsService, categoryKey, datedInRange, decodeFestivals, duringRange, festivalLink, festivalsUrl, monthsOfRange,
+  FESTIVALS_FETCH, FestivalsService, beyondDatedHorizon, categoryKey, datedInRange, decodeFestivals, duringRange, festivalLink, festivalsUrl, monthsOfRange,
   shownName, sortRecurring, wikivoyageEventsLink,
 } from './festivals';
 
@@ -19,6 +19,7 @@ describe('decodeFestivals', () => {
     expect(d.dated.map(e => e.end)).toEqual(['2027-01-12', null]);
     expect(d.sources.map(s => s.id)).toEqual(['wikidata', 'paris']);
     expect(d.generatedAt).toBe('2026-12-16');
+    expect(d.datedUntil).toBe('2027-06-17');
   });
 
   it('is defensive', () => {
@@ -64,6 +65,22 @@ describe('ranges', () => {
   });
 });
 
+describe('dated horizon', () => {
+  it('uses the file value, else six months after the build date, and is null without dated events', () => {
+    expect(doc().datedUntil).toBe('2027-06-17');
+    const { datedUntil: _u, ...old } = FESTIVALS_FIXTURE;
+    expect(decodeFestivals({ ...old, generatedAt: '2026-12-20T05:20:00Z' }, 'X')!.datedUntil).toBe('2027-06-21');
+    expect(decodeFestivals({ ...FESTIVALS_FIXTURE, dated: [] }, 'X')!.datedUntil).toBeNull();
+  });
+
+  it('is beyond only when the dates end after it', () => {
+    const d = doc();
+    expect(beyondDatedHorizon(d, '2027-06-17')).toBe(false);
+    expect(beyondDatedHorizon(d, '2027-06-18')).toBe(true);
+    expect(beyondDatedHorizon(d, '')).toBe(false);
+  });
+});
+
 describe('names, links and kinds', () => {
   it('names a festival in the language, else the other one with a flag', () => {
     const [jazz, lights] = doc().recurring;
@@ -90,6 +107,8 @@ describe('names, links and kinds', () => {
     expect(categoryKey('wine festival')).toBe('food');
     expect(categoryKey('comedy festival')).toBe('arts');
     expect(categoryKey('matsuri')).toBeNull();
+    expect(categoryKey('folk festival')).toBeNull();   // a Volksfest is a fair, not music
+    expect(categoryKey('folk music festival')).toBe('music');
     expect(categoryKey(null)).toBeNull();
   });
 

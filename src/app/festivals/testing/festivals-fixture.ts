@@ -1,6 +1,6 @@
 /** A small festivals-and-events file for specs (like public/data/events/<CODE>.json). */
 export const FESTIVALS_FIXTURE = {
-  v: 1, code: 'TST', generatedAt: '2026-12-16T05:20:00Z',
+  v: 1, code: 'TST', generatedAt: '2026-12-16T05:20:00Z', datedUntil: '2027-06-17',
   sources: [
     { id: 'wikidata', name: 'Wikidata', license: 'CC0', url: 'https://www.wikidata.org/' },
     { id: 'paris', name: 'Que faire à Paris', license: 'ODbL', url: 'https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/' },

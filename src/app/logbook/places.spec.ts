@@ -35,6 +35,8 @@ describe('placesView', () => {
     expect(placesView(FLIGHTS, null, DEFAULT_PLACES_PREFS, 'YUL').airports.map(a => a.code)).toEqual(['CUN', 'LIS']);
     expect(placesView(FLIGHTS, null, { ...DEFAULT_PLACES_PREFS, hideHome: false }, 'YUL').airports.map(a => a.code)).toContain('YUL');
     expect(DEFAULT_PLACES_PREFS.hideHome).toBe(true);
+    // Several homes (the hub and a trip's own home airport) are all left off.
+    expect(placesView(FLIGHTS, null, DEFAULT_PLACES_PREFS, ['LIS', 'yul']).airports.map(a => a.code)).toEqual(['CUN']);
   });
 
   it('manual countries add to All years only; removed ones drop out', () => {

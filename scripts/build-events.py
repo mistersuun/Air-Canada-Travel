@@ -9,8 +9,15 @@ one (never machine-translated). The month is a fact or null, never a guess: it c
 "day in year for periodic occurrence" (P837), or from its dated editions (P580) when the latest editions
 agree on one start month. Otherwise it is null and the app says "Month not listed".
 
+Editions, world's fairs and horticultural expos, shrines and other religious buildings are excluded by their
+Wikidata class, items that are editions of a series (P179) too, and names with an ordinal, a year or "Expo" are
+dropped (a one-off or a single edition is not an annual festival). Items with evidence of recurrence (a frequency,
+a day in the year, dated editions) are kept first when more than 15 qualify.
+
 Dated events: Paris only (CDG, ORY), from "Que faire à Paris" open data (ODbL), the next ~6 months, at most
-25. Facts only: name, start, end, venue, link to paris.fr. Price fields are dropped.
+25. Facts only: name, start, end, venue, link to paris.fr. Price fields are dropped; contests ("win tickets"),
+workshops, classes, talks and children's activities are left out; the same title on the same day or at the
+same venue is listed once. The extract is redistributed under the ODbL (Contains data from Ville de Paris).
 
 Destinations: the same list as scripts/build-things.py (Air Canada destinations plus partner airports).
 
@@ -31,6 +38,7 @@ import json
 import pathlib
 import re
 import sys
+import unicodedata
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable
@@ -51,11 +59,26 @@ PER_WINDOW = 4            # dated events kept per ~month window, so the list spr
 WINDOWS = 6
 CENTRES_JSON = ROOT / "netlify" / "functions" / "lib" / "places.json"   # city-centre coordinates (airports can be far from their city)
 PAUSE_S = 2.0
+# Wikidata classes that are not an annual festival: editions, world's fairs, horticultural expos, religious buildings.
+EXCLUDED_CLASSES = ["Q27968055", "Q27787439", "Q172754", "Q66486615", "Q697295", "Q1370598", "Q24398318"]
+# A name that says it is one edition or a fair: "59th", "3rd", "Ière", "XXe", a year, "Expo", a shrine.
+NOT_ANNUAL_NAME = re.compile(
+    r"\b\d{1,3}\s?(st|nd|rd|th|e|ème|eme|è|re|ère|ere|°|º|ª)\b|\b[IVXLC]+(ère|ere|ème|eme)\b|"
+    r"\b(1[5-9]|20)\d{2}\b|\bexpo\b|\bshrine\b|\bjinja\b|\bjingu\b|\btaisha\b", re.I)
+# Promotional contests ("win tickets"), not events.
+PROMO_TITLE = re.compile(r"^(remportez|gagnez|tentez|jeu[- ]concours|concours|invitations?)\b|\bà gagner\b|\bgagnez\b|\bremportez\b", re.I)
+# Que faire à Paris tags that mark workshops, classes, talks and children's activities.
+PARIS_DROP_TAGS = {"atelier", "ateliers", "stage", "stages", "cours", "conférence", "conference", "conférences", "ecrans", "écrans",
+                   "balade urbaine", "visite guidée", "formation"}
+PARIS_KEEP_TAGS = {"concert", "spectacle musical", "festival", "théâtre", "danse", "sport", "expo", "humour", "salon", "opéra", "cirque"}
 MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
 
 SOURCES = {
-    "wikidata": {"id": "wikidata", "name": "Wikidata", "license": "CC0", "url": "https://www.wikidata.org/"},
-    "paris": {"id": "paris", "name": "Que faire à Paris", "license": "ODbL", "url": "https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/"},
+    "wikidata": {"id": "wikidata", "name": "Wikidata", "license": "CC0", "url": "https://www.wikidata.org/",
+                 "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"},
+    "paris": {"id": "paris", "name": "Que faire à Paris", "license": "ODbL", "url": "https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/",
+              "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+              "attribution": "Contains data from Ville de Paris, Que faire à Paris, under the Open Database License (ODbL). This extract is shared under the same licence."},
 }
 
 
@@ -74,20 +97,26 @@ def _load_things():
 # ── Wikidata ────────────────────────────────────────────────────────────────
 
 def festival_query(lat: float, lon: float, radius_km: int = RADIUS_KM) -> str:
+    excluded = " ".join(f"wd:{c}" for c in EXCLUDED_CLASSES)
     return f"""SELECT ?f ?sl (SAMPLE(?c) AS ?coord) (SAMPLE(?enL) AS ?en) (SAMPLE(?frL) AS ?fr)
   (SAMPLE(?site) AS ?site) (SAMPLE(?mL) AS ?monthLabel) (SAMPLE(?catL) AS ?cat)
-  (SAMPLE(?enw) AS ?enwiki) (SAMPLE(?frw) AS ?frwiki) WHERE {{
+  (SAMPLE(?enw) AS ?enwiki) (SAMPLE(?frw) AS ?frwiki) (SAMPLE(?ev) AS ?evidence) WHERE {{
   SERVICE wikibase:around {{ ?f wdt:P625 ?c . bd:serviceParam wikibase:center "Point({lon} {lat})"^^geo:wktLiteral ; wikibase:radius "{radius_km}" . }}
   ?f wdt:P31/wdt:P279* wd:Q132241 ; wikibase:sitelinks ?sl ; rdfs:label ?enL . FILTER(LANG(?enL) = "en")
   FILTER(?sl >= {MIN_SITELINKS})
   FILTER NOT EXISTS {{ ?f wdt:P576 [] }}
+  FILTER NOT EXISTS {{ ?f wdt:P179 [] }}
+  FILTER NOT EXISTS {{ ?f wdt:P31/wdt:P279* ?bad . VALUES ?bad {{ {excluded} }} }}
+  BIND(EXISTS {{ ?f wdt:P2257 [] }} || EXISTS {{ ?f wdt:P837 [] }} || EXISTS {{ ?ed wdt:P179 ?f }} AS ?ev)
+  FILTER NOT EXISTS {{ ?f wdt:P585 [] }}   # "point in time": it happened once
+  FILTER(?ev || NOT EXISTS {{ ?f wdt:P582 [] }})   # a one-off has an end date and no sign of recurrence
   OPTIONAL {{ ?f rdfs:label ?frL . FILTER(LANG(?frL) = "fr") }}
   OPTIONAL {{ ?f wdt:P856 ?site }}
   OPTIONAL {{ ?f wdt:P837 ?m . ?m rdfs:label ?mL . FILTER(LANG(?mL) = "en") }}
   OPTIONAL {{ ?f wdt:P31 ?k . ?k wdt:P279* wd:Q132241 . ?k rdfs:label ?catL . FILTER(LANG(?catL) = "en") }}
   OPTIONAL {{ ?enw schema:about ?f ; schema:isPartOf <https://en.wikipedia.org/> }}
   OPTIONAL {{ ?frw schema:about ?f ; schema:isPartOf <https://fr.wikipedia.org/> }}
-}} GROUP BY ?f ?sl ORDER BY DESC(?sl) LIMIT 40"""
+}} GROUP BY ?f ?sl ORDER BY DESC(?sl) LIMIT 60"""
 
 
 def editions_query(ids: list[str]) -> str:
@@ -164,10 +193,12 @@ def parse_festivals(bindings: list[dict]) -> list[dict]:
         i = qid(val(b, "f") or "")
         en = val(b, "en")
         pt = parse_point(val(b, "coord"))
-        if not i or i in seen or not en or not pt or en == i:
+        if not i or i in seen or not en or not pt or en == i or NOT_ANNUAL_NAME.search(en):
             continue
         seen.add(i)
         fr = val(b, "fr")
+        if fr and NOT_ANNUAL_NAME.search(fr):
+            fr = None
         try:
             sl = int(val(b, "sl") or 0)
         except ValueError:
@@ -183,9 +214,16 @@ def parse_festivals(bindings: list[dict]) -> list[dict]:
             "wikipediaFr": https(val(b, "frwiki")),
             "source": "wikidata",
             "_sl": sl,
+            "_ev": (val(b, "evidence") or "").lower() in ("true", "1"),
         })
     out.sort(key=lambda x: (-x["_sl"], x["id"]))
     return out
+
+
+def pick_recurring(items: list[dict], n: int = MAX_RECURRING) -> list[dict]:
+    """At most n items: those with evidence of recurrence first, then the most linked; shown most-linked first."""
+    top = sorted(items, key=lambda x: (not x.get("_ev"), -x["_sl"], x["id"]))[:n]
+    return sorted(top, key=lambda x: (-x["_sl"], x["id"]))
 
 
 def apply_editions(items: list[dict], bindings: list[dict], today: date) -> None:
@@ -213,7 +251,7 @@ def fetch_recurring(get: Callable[[str], str | None], lat: float, lon: float, to
     if raw is None:
         return None
     try:
-        items = parse_festivals(json.loads(raw)["results"]["bindings"])[:MAX_RECURRING]
+        items = pick_recurring(parse_festivals(json.loads(raw)["results"]["bindings"]))
     except (ValueError, KeyError, TypeError):
         return None
     need = [it["id"] for it in items if it["month"] is None]
@@ -247,10 +285,29 @@ def day(s: str | None) -> date | None:
         return None
 
 
+def norm_title(t: str) -> str:
+    """Lower case, no accents, quotes or punctuation: the same title written two ways compares equal."""
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def is_promo(title: str) -> bool:
+    return bool(PROMO_TITLE.search(title.strip().lstrip("«»\"“” ").strip()))
+
+
+def low_value(tags: list[str]) -> bool:
+    """Workshops, classes, talks and children's activities: not worth planning a trip around."""
+    lower = [t.strip().lower() for t in tags if t.strip()]
+    if any(t in PARIS_DROP_TAGS for t in lower):
+        return True
+    return "enfants" in lower and not any(t in PARIS_KEEP_TAGS for t in lower)
+
+
 def parse_paris(results: list[dict], today: date, limit: int = MAX_DATED) -> list[dict]:
-    """Records -> dated events: starting from today on, within the horizon, no permanent exhibitions, no price fields."""
+    """Records -> dated events: starting from today on, within the horizon, no permanent exhibitions, no price
+    fields, no contests, workshops or children's activities, each title once per day (and once per venue)."""
     horizon = today + timedelta(days=HORIZON_DAYS)
-    out, seen = [], set()
+    out, seen, seen_day, seen_venue = [], set(), set(), set()
     for r in results:
         title = (r.get("title") or "").strip()
         s, e = day(r.get("date_start")), day(r.get("date_end"))
@@ -259,17 +316,28 @@ def parse_paris(results: list[dict], today: date, limit: int = MAX_DATED) -> lis
             continue
         if s < today or s > horizon or e < s or (e - s).days > MAX_SPAN_DAYS:
             continue
+        tags = (r.get("qfap_tags") or "").split(";")
+        if is_promo(title) or low_value(tags):
+            continue
+        venue = (r.get("address_name") or "").strip() or None
+        nt = norm_title(title)
+        k_day, k_venue = (nt, s), (nt, norm_title(venue or ""))
+        if k_day in seen_day or (venue and k_venue in seen_venue):
+            continue
         seen.add(url)
+        seen_day.add(k_day)
+        if venue:
+            seen_venue.add(k_venue)
         ll = r.get("lat_lon") or {}
         lat, lng = ll.get("lat"), ll.get("lon")
-        tag = (r.get("qfap_tags") or "").split(";")[0].strip()
+        tag = tags[0].strip()
         out.append({
             "id": f"paris:{r.get('id')}",
             "name": {"en": None, "fr": title},
             "start": s.isoformat(),
             "end": e.isoformat() if e != s else None,
             "category": tag.lower() or None,
-            "venue": (r.get("address_name") or "").strip() or None,
+            "venue": venue,
             "lat": round(lat, 4) if isinstance(lat, (int, float)) else None,
             "lng": round(lng, 4) if isinstance(lng, (int, float)) else None,
             "url": url,
@@ -292,29 +360,38 @@ def fetch_paris(get: Callable[[str], str | None], today: date) -> list[dict] | N
             out.extend(parse_paris(json.loads(raw)["results"], today, PER_WINDOW))
         except (ValueError, KeyError, TypeError):
             return None
-    seen, uniq = set(), []
-    for e in out:
-        if e["id"] not in seen:
-            seen.add(e["id"])
-            uniq.append(e)
+    seen, seen_day, seen_venue, uniq = set(), set(), set(), []
+    for e in out:   # the windows are fetched apart: dedupe again across them
+        nt = norm_title(e["name"]["fr"] or "")
+        kd, kv = (nt, e["start"]), (nt, norm_title(e["venue"] or ""))
+        if e["id"] in seen or kd in seen_day or (e["venue"] and kv in seen_venue):
+            continue
+        seen.add(e["id"])
+        seen_day.add(kd)
+        if e["venue"]:
+            seen_venue.add(kv)
+        uniq.append(e)
     uniq.sort(key=lambda x: (x["start"], x["id"]))
     return uniq[:MAX_DATED]
 
 
 # ── Documents ───────────────────────────────────────────────────────────────
 
-def build_document(code: str, recurring: list[dict], dated: list[dict], now: datetime) -> dict:
+def build_document(code: str, recurring: list[dict], dated: list[dict], now: datetime, today: date | None = None) -> dict:
     sources = []
     if recurring:
         sources.append(SOURCES["wikidata"])
     if dated:
         sources.append(SOURCES["paris"])
-    return {"v": 1, "code": code, "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "sources": sources,
-            "recurring": recurring, "dated": dated}
+    doc = {"v": 1, "code": code, "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "sources": sources,
+           "recurring": recurring, "dated": dated}
+    if dated:   # the last day the dated list covers: a trip after it has not been looked up, which is not "nothing on"
+        doc["datedUntil"] = ((today or now.date()) + timedelta(days=HORIZON_DAYS)).isoformat()
+    return doc
 
 
 def same_content(a: dict, b: dict) -> bool:
-    strip = lambda d: {k: v for k, v in d.items() if k != "generatedAt"}  # noqa: E731
+    strip = lambda d: {k: v for k, v in d.items() if k not in ("generatedAt", "datedUntil")}  # noqa: E731
     return strip(a) == strip(b)
 
 
@@ -344,7 +421,7 @@ def build(dests: list[dict], get: Callable[[str], str | None], today: date, now:
             failed += 1
             log(f"  {code} {d['city']}: fetch failed, keeping the previous file")
             continue
-        docs[code] = build_document(code, rec or [], dated, now)
+        docs[code] = build_document(code, rec or [], dated, now, today)
         n_m = sum(1 for r in rec or [] if r["month"])
         log(f"  {code} {d['city']}: {len(rec or [])} festivals ({n_m} with a month), {len(dated)} dated", )
     total = len(dests)

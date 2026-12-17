@@ -56,7 +56,7 @@ export const logbook: Translation<typeof en> = {
   'logbook.places.nFlights': "{n, plural, one {# vol} other {# vols}}",
   'logbook.places.year': "Année",
   'logbook.places.allYears': "Toutes les années",
-  'logbook.places.hideHome': "Masquer mon aéroport d’attache",
+  'logbook.places.hideHome': "Masquer mon aéroport d’attache sur la carte et l’image",
   'logbook.places.hideHomeHint': "Absent de la carte, du nombre d’aéroports et de l’image partagée.",
   'logbook.places.map': "Carte du monde avec un point pour chaque aéroport d’où vous êtes parti ou où vous êtes arrivé",
   'logbook.places.countriesH': "Pays",

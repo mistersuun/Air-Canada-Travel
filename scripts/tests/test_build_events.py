@@ -86,6 +86,9 @@ def test_queries_mention_radius_and_ids():
     q = be.festival_query(45.5, -73.57)
     assert "Point(-73.57 45.5)" in q and '"30"' in q and "Q132241" in q
     assert "wd:Q1 wd:Q2" in be.editions_query(["Q1", "Q2"])
+    for c in be.EXCLUDED_CLASSES:
+        assert f"wd:{c}" in q          # editions, world's fairs, horticultural expos, religious buildings
+    assert "FILTER NOT EXISTS { ?f wdt:P179 [] }" in q and "FILTER NOT EXISTS { ?f wdt:P585 [] }" in q
 
 
 def test_fetch_recurring_failure_and_cap():
@@ -167,7 +170,7 @@ def make_get(failing=(), paris_ok=True):
     def get(u):
         if u.startswith(be.PARIS_API):
             return json.dumps({"results": [paris_rec(1, "Show", "2027-01-05", "2027-01-06")]}) if paris_ok else None
-        if "VALUES" in u or "VALUES" in __import__("urllib.parse").parse.unquote_plus(u):
+        if "?ed wdt:P580" in __import__("urllib.parse").parse.unquote_plus(u):
             return json.dumps({"results": {"bindings": []}})
         for c in failing:
             if f"Point({c}" in __import__("urllib.parse").parse.unquote_plus(u):
@@ -210,3 +213,76 @@ def test_destination_list_matches_things():
     things = be._load_things()
     codes = {d["code"] for d in things.all_destinations()}
     assert {"CDG", "LIS", "NRT", "SEZ"} <= codes
+
+
+def test_parse_festivals_drops_editions_fairs_and_shrines_by_name():
+    names = ["59th Berlin International Film Festival", "Internationale Gartenausstellung 2017", "Expo '90", "Ōyosami Shrine",
+             "International Garden Expo 83", "Floriade 2002", "3rd Venice Biennale", "Ière Biennale", "21e Festival du film", "Naumachia Expo",
+             "Venice Biennale", "Oktoberfest", "Vice Festival", "Le Festival d'été", "Fête de la musique", "Montreux Jazz Festival"]
+    kept = [i["name"]["en"] for i in be.parse_festivals([row(f"Q{n}", name) for n, name in enumerate(names, 1)])]
+    assert kept == ["Venice Biennale", "Oktoberfest", "Vice Festival", "Le Festival d'été", "Fête de la musique", "Montreux Jazz Festival"]
+    fr = be.parse_festivals([row("Q1", "Fest", fr="59e Festival")])[0]
+    assert fr["name"]["fr"] is None   # an edition name is not shown as the festival's French name
+
+
+def test_pick_recurring_prefers_evidence_when_over_the_cap():
+    items = be.parse_festivals([row(f"Q{i}", f"F{i}", sl=str(100 - i), evidence="true" if i > 20 else "false") for i in range(1, 31)])
+    out = be.pick_recurring(items)
+    assert len(out) == be.MAX_RECURRING
+    assert {o["id"] for o in out} == {f"Q{i}" for i in range(21, 31)} | {f"Q{i}" for i in range(1, 6)}
+    assert [o["id"] for o in out][0] == "Q1"   # shown most-linked first
+
+
+def test_parse_paris_drops_contests():
+    recs = [paris_rec(1, "Remportez des places pour découvrir « Noël au Parc zoologique »", "2027-01-05", "2027-01-05", tags="enfants;Concert"),
+            paris_rec(2, "Gagnez des entrées pour le spectacle « One Night of Queen »", "2027-01-26", "2027-01-26", tags="Concert"),
+            paris_rec(3, "« Tentez de gagner » un dîner", "2027-01-07", "2027-01-07"),
+            paris_rec(4, "Jeu-concours : un week-end", "2027-01-07", "2027-01-07"),
+            paris_rec(5, "Concours de piano", "2027-01-08", "2027-01-08"),
+            paris_rec(6, "Invitation à découvrir le musée", "2027-01-08", "2027-01-08"),
+            paris_rec(7, "Concert de Noël", "2027-01-09", "2027-01-09", tags="Concert"),
+            paris_rec(8, "Grand concours d'éloquence", "2027-01-09", "2027-01-09")]
+    assert [o["id"] for o in be.parse_paris(recs, TODAY)] == ["paris:7", "paris:8"]
+
+
+def test_parse_paris_drops_workshops_classes_and_kids_only():
+    recs = [paris_rec(1, "Atelier peinture", "2027-01-05", "2027-01-05", tags="Atelier;Enfants"),
+            paris_rec(2, "Séance des enfants", "2027-01-05", "2027-01-05", tags="Ecrans;Enfants"),
+            paris_rec(3, "Conférence sur le verre", "2027-01-05", "2027-01-05", tags="Conférence"),
+            paris_rec(4, "Contes pour les petits", "2027-01-05", "2027-01-05", tags="Enfants"),
+            paris_rec(5, "Balade dans le Marais", "2027-01-05", "2027-01-05", tags="Balade urbaine"),
+            paris_rec(6, "Comédie musicale", "2027-01-05", "2027-01-05", tags="Enfants;Spectacle musical"),
+            paris_rec(7, "Concert", "2027-01-05", "2027-01-05", tags="Concert"),
+            paris_rec(8, "Salomon EcoTrail", "2027-01-06", "2027-01-06", tags="Sport"),
+            paris_rec(9, "Un festival", "2027-01-07", "2027-01-08", tags="Festival"),
+            paris_rec(10, "Expo photo", "2027-01-07", "2027-01-30", tags="Expo;Photo")]
+    assert [o["id"] for o in be.parse_paris(recs, TODAY)] == ["paris:6", "paris:7", "paris:8", "paris:9", "paris:10"]
+
+
+def test_parse_paris_dedupes_by_title_and_day_and_venue():
+    recs = [paris_rec(1, "À la découverte : l'Institut Eastman", "2027-02-17", "2027-02-17", url="https://www.paris.fr/a"),
+            paris_rec(2, "A la decouverte - l'Institut  EASTMAN", "2027-02-17", "2027-02-17", url="https://www.paris.fr/b"),   # same title and day
+            paris_rec(3, "À la découverte : l'Institut Eastman", "2027-03-17", "2027-03-17", url="https://www.paris.fr/c"),   # same title and venue
+            paris_rec(4, "Autre", "2027-02-17", "2027-02-17")]
+    assert [o["id"] for o in be.parse_paris(recs, TODAY)] == ["paris:1", "paris:4"]
+
+
+def test_fetch_paris_dedupes_across_windows_and_dates_the_horizon(tmp_path):
+    calls = []
+
+    def get(u):
+        calls.append(u)
+        return json.dumps({"results": [paris_rec(len(calls), "Same", "2027-01-05", "2027-01-05")]})
+
+    out = be.fetch_paris(get, TODAY)
+    assert len(out) == 1
+    doc = be.build_document("CDG", [], out, NOW, TODAY)
+    assert doc["datedUntil"] == "2027-06-17"
+    assert "datedUntil" not in be.build_document("LIS", [], [], NOW, TODAY)
+    assert be.same_content(doc, {**doc, "generatedAt": "x", "datedUntil": "y"})
+
+
+def test_sources_carry_licence_links_and_odbl_notice():
+    p = be.SOURCES["paris"]
+    assert p["licenseUrl"] == "https://opendatacommons.org/licenses/odbl/1-0/"
+    assert "Ville de Paris" in p["attribution"] and "ODbL" in p["attribution"] and "same licence" in p["attribution"]

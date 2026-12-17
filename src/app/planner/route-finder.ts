@@ -15,6 +15,7 @@ import { DESTINATIONS, HUBS } from '../data/destinations';
 import { getDestinationCodes, getOriginCodes, scheduleVersion } from '../data/schedule-index';
 import { EXTRA_AIRPORTS, isHub } from '../utils/airports';
 import { installedPartners, partnerLegs, partnersVersion, type PartnerInfo } from './partners';
+import { installedTransat, transatLegs, transatVersion } from './transat';
 import {
   DEFAULT_MAX_LAYOVER, DEFAULT_MIN_CONNECT, HUB_FLIGHTS, Itinerary, OVERNIGHT_MAX_LAYOVER, estimatesAllowed, segmentFlights,
 } from '../utils/connections';
@@ -44,10 +45,14 @@ export interface LegNetwork {
   originsOf(airport: string): readonly string[];
 }
 
-/** Airline code of a flight number ('AC864' → 'AC'); 'AC' when there is none (estimated legs). */
+/**
+ * Airline code of a flight number ('AC864' → 'AC', 'TS123' → 'TS'). 'AC' only when there is no number at all
+ * (estimated hub legs are Air Canada's); a number that has no airline prefix has no carrier ('').
+ */
 export function carrierOf(flightNumber: string | null | undefined): string {
-  const m = /^([A-Z0-9]{2})\s?\d/.exec(flightNumber ?? '');
-  return m ? m[1] : 'AC';
+  if (!flightNumber) return 'AC';
+  const m = /^([A-Z0-9]{2})\s?\d/.exec(flightNumber);
+  return m ? m[1] : '';
 }
 
 /** Tags a flight instance as a route leg. */
@@ -575,15 +580,17 @@ const NET_MAX = 16;
 const MEMO_MAX = 500;
 let memoVersion = -1;
 let memoPartners = -1;
+let memoTransat = -1;
 const nets = new Map<string, LegNetwork>();
 const memo = new Map<string, readonly RouteItinerary[]>();
 
 function invalidate(): void {
-  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion()) {
+  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion() || memoTransat !== transatVersion()) {
     nets.clear();
     memo.clear();
     memoVersion = scheduleVersion();
     memoPartners = partnersVersion();
+    memoTransat = transatVersion();
   }
 }
 
@@ -595,6 +602,8 @@ export function networkFor(dateKey: string): LegNetwork {
     n = scheduleNetwork(dateKey);
     const partners = installedPartners();
     if (partners.length) n = mergeNetworks(n, listNetwork(partnerLegs(partners, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
+    const ts = installedTransat();
+    if (ts.some(r => r.confidence === 'timed')) n = mergeNetworks(n, listNetwork(transatLegs(ts, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
     nets.set(dateKey, n);
     if (nets.size > NET_MAX) nets.delete(nets.keys().next().value!);
   }

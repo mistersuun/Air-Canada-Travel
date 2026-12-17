@@ -255,3 +255,48 @@ and destination pages use `findItineraries`, never this network.
 
 Direction: the rows are **into** the places Air Canada does not fly to. A way
 home (/search/SEZ/YUL) has no partner legs yet.
+
+## Air Transat (optional second carrier, IATA TS)
+
+Off by default. Turned on by Settings → "Also show Air Transat flights", or by
+having Air Transat among "My travel benefits: airlines I can use" (prefs
+`benefitAirlines`; `showTransat` is `null` until the traveller touches the
+switch, then it wins). With it off nothing is fetched, nothing is installed and
+every screen is as before (asserted by `e2e/transat.spec.ts` and
+`transat.spec.ts`).
+
+**Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
+terms forbid automated extraction, so rows are read by a person from public
+pages (press releases, trade news) and each cites its `source` and `checked`
+date. `v: 1`, `rows[]`: `from`, `to`, `days` (ISO weekdays confirmed, `"36"`),
+`validFrom`, `validTo`, `source` (https), `checked`, `confidence`:
+
+- `pattern`: route + weekdays + season only. No `flight`, `dep` or `arr` (the
+  spec fails if a pattern row carries them). Never invent times or numbers.
+- `timed`: also a verified `flight` (`TS123`), local `dep` / `arr` and `arrDay`.
+
+`transat.spec.ts` validates the file (schema, IATA codes in airports.json,
+https source, `checked` within 180 days: re-check and bump the date).
+
+**Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat
+lives in its own store (`planner/transat.ts`), loaded lazily by
+`TransatService` (ngsw `places` lazy group) only while on, so a TS row can never
+collide with an AC record on the same city pair. Timed rows become ordinary
+legs (`carrier: 'TS'`, `kind: 'published'`) merged into `networkFor`; a change
+of carrier already uses the 90-minute partner minimum connection.
+
+**Pattern rows are day-level availability.** They show the weekdays and
+"Times not published" (`ui/transat-card.component.ts`) on the destination
+page, the search results (for the From → To pair) and the calendar (for the
+home hub and the destination), and the calendar legend gains an "Air Transat
+(days only)" marker. They are not legs: the route finder never builds a timed
+connection from them. Using a pattern row as the first or last leg of a
+multi-leg trip (the next or previous flight on another calendar day) is not
+implemented yet.
+
+**Display rules.** TS legs say "Air Transat" in text (never colour alone),
+show "Check airtransat.com" (not the Air Canada flight page), and have no live
+status (`/^AC\d{1,4}$/` in `live/live-status.component.ts` gates it). The
+bilingual notice "Routes is not affiliated with Air Transat. Check
+airtransat.com before you travel." appears wherever TS data shows and in
+Settings. Plain text name only; no logo.

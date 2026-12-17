@@ -41,4 +41,10 @@ export const settings: Translation<typeof en> = {
     'Les notifications sont bloquées, il n\'y a donc rien à afficher. Autorisez-les dans les paramètres du navigateur pour activer cette option.',
   'settings.bg.failed':
     'Ce navigateur ne le permet pas. Installez l\'application sur votre écran d\'accueil ou votre ordinateur, puis réessayez.',
+  'settings.transat': 'Afficher aussi les vols d’Air Transat',
+  'settings.transatHint': 'Ajoute les routes et les jours d’Air Transat tirés de pages publiques. Non affilié à Air Transat; vérifiez airtransat.com avant de voyager.',
+  'settings.benefits': 'Mes avantages voyage : transporteurs que je peux utiliser',
+  'settings.benefitsHint': 'Air Transat ici active ses vols, sauf choix contraire ci-dessus.',
+  'settings.benefit.AC': 'Air Canada',
+  'settings.benefit.TS': 'Air Transat',
 };

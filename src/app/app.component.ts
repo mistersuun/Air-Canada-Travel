@@ -11,6 +11,7 @@ import { ShortcutsSheetComponent } from './shell/shortcuts-sheet.component';
 import { ShellShortcutsDirective } from './shell/shortcuts';
 import { TabBarComponent } from './shell/tab-bar.component';
 import { TopNavComponent } from './shell/top-nav.component';
+import { TransatService } from './planner/transat.service';
 import { TripsService } from './trips/trips.service';
 import { ListingNotifierService } from './trips/listing-notifier.service';
 import { hasSkywash, isPassView } from './shell/nav-model';
@@ -97,6 +98,7 @@ export class AppComponent {
   protected readonly pwa = inject(PwaUpdateService);
   protected readonly onboarding = inject(OnboardingService);
   private readonly trips = inject(TripsService);
+  private readonly transat = inject(TransatService);   // loads transat.json only while Air Transat is on
   private readonly doc = inject(DOCUMENT);
   private readonly badge = inject(AppBadgeService);   // keeps the app-icon badge in step
   private readonly listing = inject(ListingNotifierService);

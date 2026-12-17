@@ -38,7 +38,13 @@ export interface Prefs {
   favourites: string[];
   /** When trips were last exported (ISO), or null. Drives the backup reminder. */
   lastBackupAt: string | null;
+  /** Show Air Transat flights: true / false when chosen in Settings, null = follow `benefitAirlines`. */
+  showTransat: boolean | null;
+  /** "My travel benefits": airlines this traveller can use (IATA codes). */
+  benefitAirlines: string[];
 }
+
+export const BENEFIT_AIRLINES: readonly string[] = ['AC', 'TS'];
 
 export const PREFS_KEY = 'ac.prefs.v1';
 /** The one fallback hub for the parent and every child (was YYZ in one place, Toronto in another). */
@@ -60,6 +66,8 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   listingHours: DEFAULT_LISTING_HOURS,
   favourites: [] as string[],
   lastBackupAt: null,
+  showTransat: null,
+  benefitAirlines: ['AC'] as string[],
 }) as Readonly<Prefs>;
 
 const HUB_CODES = new Set(HUBS.map(h => h.code));
@@ -87,6 +95,13 @@ export function currentDestinationCode(v: unknown): unknown {
   return typeof v === 'string' ? RENAMED_DEST_CODES[v] ?? v : v;
 }
 
+/** Known airlines only, de-duplicated, in BENEFIT_AIRLINES order; AC when nothing valid is given. */
+function sanitizeBenefits(v: unknown): string[] {
+  if (!Array.isArray(v)) return ['AC'];
+  const out = BENEFIT_AIRLINES.filter(c => v.includes(c));
+  return out.length ? out : ['AC'];
+}
+
 /** Coerce anything (parsed JSON, a patch) into valid Prefs; unknown or invalid fields take defaults. */
 export function sanitizePrefs(raw: unknown): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -108,6 +123,8 @@ export function sanitizePrefs(raw: unknown): Prefs {
     favourites: favs,
     lastBackupAt: typeof r['lastBackupAt'] === 'string' && !Number.isNaN(Date.parse(r['lastBackupAt']))
       ? new Date(r['lastBackupAt']).toISOString() : d.lastBackupAt,
+    showTransat: typeof r['showTransat'] === 'boolean' ? r['showTransat'] : null,
+    benefitAirlines: sanitizeBenefits(r['benefitAirlines']),
   };
 }
 
@@ -155,6 +172,11 @@ export class PrefsService {
   readonly language = computed(() => this.state().language);
   readonly timeFormat = computed(() => this.state().timeFormat);
   readonly listingHours = computed(() => this.state().listingHours);
+  readonly benefitAirlines = computed(() => this.state().benefitAirlines, {
+    equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
+  });
+  /** Air Transat flights are shown: the Settings toggle, else whether Air Transat is among the benefit airlines. */
+  readonly transatOn = computed(() => this.state().showTransat ?? this.state().benefitAirlines.includes('TS'));
   readonly favourites = computed(() => this.state().favourites, {
     equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
   });

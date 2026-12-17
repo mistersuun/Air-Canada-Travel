@@ -14,6 +14,7 @@ import { departWindowLabel, regionLabel, tripLengthLabel, typeLabel } from './la
  */
 const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
   'share.flight.line', 'festivals.cat.arts',
+  'planner.transat.name', 'planner.transat.window', 'planner.transat.timed', 'planner.transat.source', 'settings.benefit.AC', 'settings.benefit.TS',
   'settings.language.en', 'settings.language.fr', 'settings.theme.auto', 'settings.photo',
   'shell.title.home', 'shell.title.page', 'planner.search.titleRoute', 'planner.search.cell',
   'planner.search.alliance.star', 'planner.search.alliance.skyteam', 'planner.search.alliance.oneworld',

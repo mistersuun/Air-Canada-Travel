@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "rows": [
+    {
+      "from": "YUL", "to": "LPA", "days": "6",
+      "validFrom": "2026-12-12", "validTo": "2027-04-04",
+      "source": "https://www.travelweek.ca/news/airlines/air-transat-adds-canary-islands-and-expands-yqb-winter-network/",
+      "checked": "2026-12-17", "confidence": "pattern"
+    },
+    {
+      "from": "YYZ", "to": "LPA", "days": "7",
+      "validFrom": "2026-12-13", "validTo": "2027-04-04",
+      "source": "https://www.travelweek.ca/news/airlines/air-transat-adds-canary-islands-and-expands-yqb-winter-network/",
+      "checked": "2026-12-17", "confidence": "pattern"
+    },
+    {
+      "from": "YUL", "to": "DSS", "days": "5",
+      "validFrom": "2026-10-30", "validTo": "2027-03-26",
+      "source": "https://milesopedia.com/en/news/airlines/air-transat-makes-montreal-dakar-year-round-and-adds-windsor-cancun/",
+      "checked": "2026-12-17", "confidence": "pattern"
+    },
+    {
+      "from": "YQG", "to": "CUN", "days": "6",
+      "validFrom": "2026-12-19", "validTo": "2027-04-25",
+      "source": "https://milesopedia.com/en/news/airlines/air-transat-makes-montreal-dakar-year-round-and-adds-windsor-cancun/",
+      "checked": "2026-12-17", "confidence": "pattern"
+    },
+    {
+      "from": "YFC", "to": "CUN", "days": "3",
+      "validFrom": "2026-12-16", "validTo": "2027-04-29",
+      "source": "https://milesopedia.com/en/news/airlines/air-transat-makes-montreal-dakar-year-round-and-adds-windsor-cancun/",
+      "checked": "2026-12-17", "confidence": "pattern"
+    }
+  ]
+}

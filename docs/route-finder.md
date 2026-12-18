@@ -256,13 +256,18 @@ and destination pages use `findItineraries`, never this network.
 Direction: the rows are **into** the places Air Canada does not fly to. A way
 home (/search/SEZ/YUL) has no partner legs yet.
 
-## Air Transat (optional second carrier, IATA TS)
+## Air Transat (optional, a separate airline, IATA TS)
 
-Off by default. Turned on by Settings → "Also show Air Transat flights", or by
-having Air Transat among "My travel benefits: airlines I can use" (prefs
-`benefitAirlines`; `showTransat` is `null` until the traveller touches the
-switch, then it wins). With it off nothing is fetched, nothing is installed and
-every screen is as before (asserted by `e2e/transat.spec.ts` and
+**One discount per person.** People normally have one airline's discount, so Air Canada and Air Transat flights
+are **never combined**: not in one itinerary, not in one person's Meet up round trip. Air Transat never enters the
+route finder. It shows as its own, clearly labelled "Air Transat" section (nonstop rows) next to the Air Canada
+results, plus a small text chip on Air Canada views ("Air Transat also flies this route", `ui/transat-also.component.ts`)
+that jumps to that section. Air Canada results stay pure Air Canada.
+
+Off by default. Turned on by Settings → "Also show Air Transat flights", or by choosing Air Transat as "My discount"
+(prefs `benefitAirlines`, a one-item list; an old store holding both keeps Air Canada; `showTransat` is `null` until
+the traveller touches the switch, then it wins; "Use my discount setting" puts it back to `null`). With it off
+nothing is fetched, nothing is installed and every screen is as before (asserted by `e2e/transat.spec.ts` and
 `transat.spec.ts`).
 
 **Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
@@ -271,44 +276,46 @@ pages (press releases, trade news) and each cites its `source` and `checked`
 date. `v: 1`, `rows[]`: `from`, `to`, `days` (ISO weekdays confirmed, `"36"`),
 `validFrom`, `validTo`, `source` (https), `checked`, `confidence`:
 
-- `route`: the route operates in `validFrom` … `validTo` (the season the source states; where a
-  source gives only a start, the end is the IATA season end the source names, NW26 = 2027-03-27).
-  No `days`, no times. The card says "Flies this season · days not published".
-- `pattern`: route + weekdays + season only. No `flight`, `dep` or `arr` (the
-  spec fails if a pattern row carries them). Never invent times or numbers.
-- `timed`: also a verified `flight` (`TS123`), local `dep` / `arr` and `arrDay`.
+- `route`: the route operates in the season the source states. No `days`, no times. The card says
+  "Flies this season · days not published".
+- `pattern`: route + weekdays + season only. No `flight`, `dep` or `arr` (the spec fails if a pattern row carries
+  them). Never invent times or numbers. Aruba, Barbados and Los Cabos carry the day codes the AeroRoutes page prints
+  (outbound days 6, 37, 4; the page gives no separate return days, so only the outbound is listed).
+- `timed`: also a verified `flight` (`TS123`), local `dep` / `arr` and `arrDay`. Times are the local times the
+  source prints; the conversion uses each airport's own zone.
 
-`also` lists further https pages that confirm the row. A timed row stores one fixed local time, so
-its window never spans a clock change (2026-11-01, 2027-03-14, 2027-03-28); the remainder of the season
-is a `pattern` row. Never guess a window: a route with no stated season is left out.
+**Inferred dates are flagged, never shown as fact.** When the source states no end date the row carries
+`validToInferred: true` (and `validFromInferred: true` when no start is stated). `validTo` is then only a
+horizon (the winter season end 2027-03-27, the day before the clocks change 2027-03-13 for timed rows, or the
+end of the IATA summer season for year-round Montréal–Barcelona); the card shows "From Dec 12 · season end
+not published" (fr-CA equivalent) instead of a firm range. Only dates a source states (Nantes 13 Jan, Dakar
+26 Mar, Windsor / Fredericton, the summer-2027 rows, the Las Palmas pattern end of 4 Apr) are shown as ranges.
+The first operating day of a row is the first matching weekday on or after the source's effective date
+(Montréal–Barcelona starts 27 Oct 2026 per the source; Las Palmas returns the day after the outbound).
 
-`transat.spec.ts` and `scripts/tests/test_transat_data.py` validate the file (schema, IATA codes in airports.json,
-https source, `checked` within 180 days: re-check and bump the date).
+`also` lists further https pages that confirm the row.
 
-**Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat
-lives in its own store (`planner/transat.ts`), loaded lazily by
-`TransatService` (ngsw `places` lazy group) only while on, so a TS row can never
-collide with an AC record on the same city pair. Timed rows become ordinary
-legs (`carrier: 'TS'`, `kind: 'published'`) merged into `networkFor`; a change
-of carrier already uses the 90-minute partner minimum connection.
+**Staleness is a UI tag, not a failing test.** A row last `checked` more than 180 days before today shows
+"Checked over 180 days ago, confirm on airtransat.com" in the card. `transat.spec.ts` and
+`scripts/tests/test_transat_data.py` validate the file (schema, IATA codes in airports.json, https source) and
+compare `checked` against the file's own newest date, never the real clock, so CI does not go red with time.
+
+**Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat lives in its own store
+(`planner/transat.ts`), loaded lazily by `TransatService` (ngsw `places` lazy group) only while on. Meet up reads
+the rows directly: a person with an Air Transat discount sees Air Transat nonstops only, a person with an Air
+Canada discount sees Air Canada only (`MeetSide.carrier`, one value; links carry format version 2).
 
 **Bundle.** All Air Transat text lives in `planner/transat-text.ts` (EN + fr-CA, `tt()`), not in the main
-catalogues, and Settings itself is a deferred chunk, so the feature adds nothing to the initial bundle.
-`planner/transat.ts` registers its legs with the route finder (`registerLegSource`) when its lazy chunk
-loads. On Reach the card lists the rows into airports within 150 km of the place.
+catalogues, and Settings itself is a deferred chunk (with a loading placeholder and an error state that offers
+Retry; the chunk is covered by the ngsw `/*.js` prefetch), so the feature adds nothing to the initial bundle. On
+Reach the card lists the rows into airports within 150 km of the place.
 
-**Pattern and route rows are day-level availability.** They show the weekdays and
-"Times not published" (`ui/transat-card.component.ts`) on the destination
-page, the search results (for the From → To pair) and the calendar (for the
-home hub and the destination), and the calendar legend gains an "Air Transat
-(days only)" marker. They are not legs: the route finder never builds a timed
-connection from them. Using a pattern row as the first or last leg of a
-multi-leg trip (the next or previous flight on another calendar day) is not
-implemented yet.
+**Pattern and route rows are day-level availability.** They show the weekdays and "Times not published"
+(`ui/transat-card.component.ts`) on the destination page, the search results (for the From → To pair) and the
+calendar (for the home hub and the destination), and the calendar legend gains an "Air Transat (days only)"
+marker. Timed rows show the flight, local times and `+1` for an overnight arrival.
 
-**Display rules.** TS legs say "Air Transat" in text (never colour alone),
-show "Check airtransat.com" (not the Air Canada flight page), and have no live
-status (`/^AC\d{1,4}$/` in `live/live-status.component.ts` gates it). The
-bilingual notice "Routes is not affiliated with Air Transat. Check
-airtransat.com before you travel." appears wherever TS data shows and in
-Settings. Plain text name only; no logo.
+**Display rules.** Air Transat text says "Air Transat" in words (never colour alone), links to airtransat.com
+(never the Air Canada flight page), and has no live status. The bilingual notice "Routes is not affiliated
+with Air Transat. Check airtransat.com before you travel." appears wherever TS data shows and in Settings.
+Plain text name only; no logo.

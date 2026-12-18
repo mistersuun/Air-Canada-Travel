@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { buildMeetLink, looksLikeMeetLink, parseMeetFragment, type MeetPayload } from './meetup-link';
 import type { MeetSide } from './meetup';
+import { encryptText, generateGroupKey, newGroupId } from '../group/group-crypto';
+import { pipe, toBase64Url } from '../trips/share-codec';
 
-const A: MeetSide = { home: 'YUL', airlines: ['AC'], from: '2027-01-11', to: '2027-01-25', minNights: 2, maxNights: 7, maxStops: 1 };
-const B: MeetSide = { home: 'YYZ', airlines: ['AC', 'TS'], from: '2027-01-12', to: '2027-01-30', minNights: 3, maxNights: 10, maxStops: 0 };
+/** A sealed fragment around `packed` (the 'j…' / 'z…' text), as an attacker holding the key could make one. */
+async function seal(packed: string): Promise<string> {
+  const id = newGroupId(), key = await generateGroupKey();
+  const e = await encryptText(packed, key, id);
+  return `https://x.test/meetup#i=${id}&n=${e.iv}&k=${key}&c=${e.ciphertext}`;
+}
+
+const A: MeetSide = { home: 'YUL', carrier: 'AC', from: '2027-01-11', to: '2027-01-25', minNights: 2, maxNights: 7, maxStops: 1 };
+const B: MeetSide = { home: 'YYZ', carrier: 'TS', from: '2027-01-12', to: '2027-01-30', minNights: 3, maxNights: 10, maxStops: 0 };
 
 describe('meet-up links', () => {
   it('round-trips an invite through the fragment', async () => {
@@ -39,5 +48,25 @@ describe('meet-up links', () => {
 
   it('a link is short enough for a QR code', async () => {
     expect((await buildMeetLink('https://example.com', { kind: 'reply', a: A, b: B })).length).toBeLessThan(600);
+  });
+
+  it('says so for a link in the old format (a list of airlines), rather than reading it half-way', async () => {
+    const old = JSON.stringify(['i', ['YUL', 'AC,TS', '2027-01-11', '2027-01-25', 2, 7, 1]]);
+    expect(await parseMeetFragment(await seal('j' + toBase64Url(new TextEncoder().encode(old))))).toEqual({ kind: 'old' });
+  });
+
+  it('refuses a side with two airlines or none in the current format', async () => {
+    for (const c of ['AC,TS', ['AC', 'TS'], 'XX', undefined]) {
+      const json = JSON.stringify([2, 'i', ['YUL', c, '2027-01-11', '2027-01-25', 2, 7, 1]]);
+      expect(await parseMeetFragment(await seal('j' + toBase64Url(new TextEncoder().encode(json))))).toBeNull();
+    }
+  });
+
+  it('refuses a payload that inflates past 16 KB (a decompression bomb) before parsing it', async () => {
+    const big = new TextEncoder().encode(JSON.stringify([2, 'i', ['YUL', 'AC', '2027-01-11', '2027-01-25', 2, 7, 1], 'x'.repeat(1_500_000)]));
+    const z = await pipe(big, new CompressionStream('deflate-raw' as CompressionFormat));
+    expect(z.length).toBeLessThan(5000);
+    expect(await parseMeetFragment(await seal('z' + toBase64Url(z)))).toBeNull();
+    expect(await parseMeetFragment(await seal('j' + toBase64Url(big)))).toBeNull();
   });
 });

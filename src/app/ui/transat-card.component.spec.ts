@@ -6,9 +6,11 @@ import { setLocale } from '../i18n/locale';
 import { TRANSAT_FETCH, TransatService } from '../planner/transat.service';
 import { installTransat, installedTransat, type TransatRow } from '../planner/transat';
 import { AIRPORTS_FETCH } from '../places/airport-index.service';
+import { NOW } from '../state/app-state.service';
 import { PREFS_STORAGE, PrefsService } from '../state/prefs.service';
 import { MemoryStorage } from '../state/testing';
 import { TransatCardComponent } from './transat-card.component';
+import { TransatAlsoComponent } from './transat-also.component';
 
 const ROW: TransatRow = {
   from: 'YUL', to: 'LPA', days: '6', validFrom: '2026-12-12', validTo: '2099-04-04',
@@ -40,14 +42,15 @@ afterEach(() => {
   setLocale('en');
 });
 
-function setup() {
+function setup(rows: TransatRow[] = [ROW, TIMED, ROUTE], now = Date.parse('2026-12-20T15:00:00Z')) {
   const fetched: number[] = [];
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: PREFS_STORAGE, useValue: new MemoryStorage() },
       { provide: AIRPORTS_FETCH, useValue: async () => ({ v: 1, source: 't', licence: 't', asOf: '2026-01-01', cols: [], rows: [['AUA', 'Queen Beatrix', 'Oranjestad', 'AW', 12.5, -70.0, '']], metro: [] }) },
-      { provide: TRANSAT_FETCH, useValue: async () => { fetched.push(1); return { v: 1, rows: [ROW, TIMED, ROUTE] }; } },
+      { provide: TRANSAT_FETCH, useValue: async () => { fetched.push(1); return { v: 1, rows }; } },
+      { provide: NOW, useValue: () => now },
     ],
   });
   const prefs = TestBed.inject(PrefsService);
@@ -145,9 +148,9 @@ describe('TransatCardComponent', () => {
     expect(el.querySelector('[data-transat-card]')).toBeNull();
   });
 
-  it('follows "my travel benefits" when the toggle was never touched', async () => {
+  it('follows "my discount" when the toggle was never touched', async () => {
     const { prefs, fixture, el } = setup();
-    prefs.update({ benefitAirlines: ['AC', 'TS'] });
+    prefs.update({ benefitAirlines: ['TS'] });
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -166,5 +169,89 @@ describe('TransatCardComponent', () => {
     const text = el.textContent!;
     expect(text).toContain('Heures non publiées');
     expect(text).toContain('Routes n’est pas affilié à Air Transat');
+  });
+
+  const flush = async (fixture: { whenStable(): Promise<unknown>; detectChanges(): void }) => {
+    for (let i = 0; i < 3; i++) { await fixture.whenStable(); fixture.detectChanges(); }
+  };
+
+  it('shows "from … · season end not published" for an inferred end, not a firm range', async () => {
+    const { prefs, fixture, el } = setup([{ ...ROW, validToInferred: true }, { ...TIMED, validTo: '2099-04-04', validFromInferred: true, validToInferred: true }, { ...ROW, to: 'DSS', days: '5' }]);
+    prefs.update({ showTransat: true });
+    fixture.componentInstance.code.set('YUL');
+    await flush(fixture);
+    const rows = [...el.querySelectorAll('[data-transat-row]')].map(r => r.textContent!.replace(/\s+/g, ' '));
+    expect(rows.find(r => r.includes('LPA'))).toContain('From Dec 12 · season end not published');
+    expect(rows.find(r => r.includes('LPA'))).not.toContain('–');
+    expect(rows.find(r => r.includes('CUN'))).toContain('Season dates not published');
+    expect(rows.find(r => r.includes('DSS'))).toContain('Dec 12 – ');   // sourced both ends: a firm range
+  });
+
+  it('says the end is not published in French too', async () => {
+    setLocale('fr');
+    const { prefs, fixture, el } = setup([{ ...ROW, validToInferred: true }]);
+    prefs.update({ showTransat: true });
+    await flush(fixture);
+    expect(el.textContent).toContain('fin de saison non publiée');
+  });
+
+  it('marks an overnight arrival +1 and says the times are local', async () => {
+    const { prefs, fixture, el } = setup([{ ...TIMED, arrDay: 1, arr: '07:35' }]);
+    prefs.update({ showTransat: true });
+    fixture.componentInstance.code.set('YUL');
+    await flush(fixture);
+    const t = el.querySelector('[data-transat-row]')!.textContent!;
+    expect(t).toContain('+1');
+    expect(t).toContain('local times');
+  });
+
+  it('tags a row checked over 180 days ago, against a pinned clock', async () => {
+    const stale = setup([ROW], Date.parse('2027-06-20T15:00:00Z'));   // 185 days after 2026-12-17
+    stale.prefs.update({ showTransat: true });
+    await flush(stale.fixture);
+    expect(stale.el.querySelector('[data-transat-stale]')!.textContent).toContain('Checked over 180 days ago, confirm on airtransat.com');
+  });
+
+  it('has no stale tag the day it was checked', async () => {
+    const { prefs, fixture, el } = setup([ROW]);
+    prefs.update({ showTransat: true });
+    await flush(fixture);
+    expect(el.querySelector('[data-transat-stale]')).toBeNull();
+  });
+});
+
+@Component({ standalone: true, imports: [TransatAlsoComponent], template: `<app-transat-also from="YUL" [to]="to()" />` })
+class AlsoHost { to = signal('CUN'); }
+
+describe('TransatAlsoComponent', () => {
+  function also(rows: TransatRow[]) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]), { provide: PREFS_STORAGE, useValue: new MemoryStorage() }, { provide: NOW, useValue: () => Date.parse('2026-12-20T15:00:00Z') },
+        { provide: AIRPORTS_FETCH, useValue: async () => ({ v: 1, source: 't', licence: 't', asOf: '2026-01-01', cols: [], rows: [], metro: [] }) },
+        { provide: TRANSAT_FETCH, useValue: async () => ({ v: 1, rows }) },
+      ],
+    });
+    const prefs = TestBed.inject(PrefsService);
+    TestBed.inject(TransatService);
+    const fixture = TestBed.createComponent(AlsoHost);
+    return { prefs, fixture, el: fixture.nativeElement as HTMLElement };
+  }
+  const settle = async (f: { whenStable(): Promise<unknown>; detectChanges(): void }) => { for (let i = 0; i < 3; i++) { await f.whenStable(); f.detectChanges(); } };
+
+  it('shows a text chip only with Air Transat on and a current row on exactly this pair', async () => {
+    const off = also([TIMED]);
+    await settle(off.fixture);
+    expect(off.el.querySelector('[data-transat-also]')).toBeNull();
+    TestBed.resetTestingModule();
+    const on = also([TIMED]);
+    on.prefs.update({ showTransat: true });
+    await settle(on.fixture);
+    const chip = on.el.querySelector('[data-transat-also]')!;
+    expect(chip.textContent).toContain('Air Transat also flies this route');
+    expect(chip.getAttribute('aria-label')).toContain('YUL → CUN');
+    on.fixture.componentInstance.to.set('LPA');
+    await settle(on.fixture);
+    expect(on.el.querySelector('[data-transat-also]')).toBeNull();
   });
 });

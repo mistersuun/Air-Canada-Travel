@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resetScheduleSource, setScheduleSource } from '../data/schedule-index';
-import { addDays, todayKey } from '../utils/time';
+import { addDays } from '../utils/time';
 import { greatCircleKm } from '../utils/geo';
-import { carrierOf, findRoutes, resetRouteMemo } from './route-finder';
+import { findRoutes, resetRouteMemo } from './route-finder';
 import {
   TRANSAT_STALE_DAYS, decodeTransat, installTransat, installedTransat, transatAt, transatBetween, transatDayNames, transatLeg,
-  transatLegs, transatOperatesOn, transatPair, transatRowProblem, transatStale, transatVersion, type TransatRow,
+  transatOperatesOn, transatPair, transatRowProblem, transatStale, type TransatRow,
 } from './transat';
 
 afterEach(() => {
@@ -28,15 +28,17 @@ describe('public/data/transat.json', () => {
     expect(decodeTransat(raw)!.rows).toHaveLength(raw.rows.length);
   });
 
-  it('uses airports that exist, https sources and dates checked within 180 days', () => {
-    const today = todayKey();
+  it('uses airports that exist, https sources and sane check dates (against the file\'s own newest date, not the clock)', () => {
+    // No real clock: the 180-day staleness is a UI tag (transat-card), so this suite never goes red with time.
+    const newest = raw.rows.map(r => r.checked).sort().at(-1)!;
+    const today = newest;
     for (const r of raw.rows) {
       const id = `${r.from}-${r.to}`;
       expect(IATA.has(r.from), id).toBe(true);
       expect(IATA.has(r.to), id).toBe(true);
       expect(r.source.startsWith('https://'), id).toBe(true);
       expect(r.checked <= today, `${id} checked in the future`).toBe(true);
-      expect(transatStale(r, today), `${id} was last checked ${r.checked}: re-check it`).toBe(false);
+      expect(transatStale(r, addDays(newest, 30)), `${id} was checked ${r.checked}: rows in one file are checked together`).toBe(false);
       expect((r.days ?? '').split('').every(d => '1234567'.includes(d)), id).toBe(true);
       expect(r.confidence === 'route' ? r.days === undefined : !!r.days, id).toBe(true);
     }
@@ -71,7 +73,10 @@ describe('public/data/transat.json', () => {
 
   it('keeps timed rows clear of the clock changes (a fixed local time is only right inside one offset)', () => {
     for (const r of raw.rows.filter(x => x.confidence === 'timed')) {
-      for (const k of ['2026-11-01', '2027-03-14', '2027-03-28']) expect(r.validFrom <= k && k <= r.validTo, `${r.flight} spans ${k}`).toBe(false);
+      // Barcelona starts 27 Oct (the source's effective date) and so spans Canada's 1 Nov change: the page publishes
+      // local times and the conversion uses each airport's own zone, so only the block time shifts (checked above).
+      const keys = r.to === 'BCN' || r.from === 'BCN' ? ['2027-03-14', '2027-03-28'] : ['2026-11-01', '2027-03-14', '2027-03-28'];
+      for (const k of keys) expect(r.validFrom <= k && k <= r.validTo, `${r.flight} spans ${k}`).toBe(false);
     }
   });
 });
@@ -132,50 +137,45 @@ describe('rows', () => {
 });
 
 describe('legs', () => {
-  it('makes legs only from timed rows, as Air Transat published legs', () => {
-    expect(transatLegs([PATTERN], '2026-12-14', 1, 3)).toEqual([]);
-    const legs = transatLegs([TIMED], '2026-12-14', 1, 3);
-    expect(legs.map(l => l.dateKey)).toEqual(['2026-12-13', '2026-12-15']);   // the Sunday before and the Tuesday
-    expect(legs.every(l => l.carrier === 'TS' && l.kind === 'published' && l.flightNumber === 'TS201')).toBe(true);
+  it('makes a nonstop flight from a timed row', () => {
     const leg = transatLeg(TIMED, '2026-12-15');
+    expect(leg.carrier).toBe('TS');
+    expect(leg.flightNumber).toBe('TS201');
     expect(leg.depLocal).toBe('09:00');
     expect(leg.durationMin).toBeGreaterThan(0);
   });
 });
 
 describe('route finder', () => {
-  const opts = { maxLegs: 1 };
-
-  it('carrierOf: a prefix is the carrier; only a missing number defaults to Air Canada', () => {
-    expect(carrierOf('TS201')).toBe('TS');
-    expect(carrierOf('AC864')).toBe('AC');
-    expect(carrierOf(null)).toBe('AC');
-    expect(carrierOf('Z')).toBe('');
-  });
-
-  it('adds a timed Air Transat direct only while installed, and leaves everything else unchanged', () => {
+  it('never offers Air Transat in Air Canada results: one discount per person, so no mixed itineraries', () => {
     setScheduleSource([]);
-    const before = findRoutes('YUL', 'CUN', '2026-12-15', opts);
-    expect(before.every(i => i.legs.every(l => l.carrier !== 'TS'))).toBe(true);
-    const v = transatVersion();
-    installTransat([TIMED]);
-    expect(transatVersion()).toBe(v + 1);
-    const on = findRoutes('YUL', 'CUN', '2026-12-15', opts);
-    expect(on.some(i => i.legs.length === 1 && i.legs[0].carrier === 'TS' && i.key === 'TS201')).toBe(true);
-    installTransat(null);
-    expect(installedTransat()).toEqual([]);
-    expect(findRoutes('YUL', 'CUN', '2026-12-15', opts).map(i => i.key)).toEqual(before.map(i => i.key));
+    installTransat([TIMED, PATTERN]);
+    for (const [o, d] of [['YUL', 'CUN'], ['YUL', 'LPA']] as const) {
+      expect(findRoutes(o, d, '2026-12-15', { maxLegs: 3 }).filter(i => i.legs.some(l => l.carrier !== 'AC'))).toEqual([]);
+    }
+    expect(installedTransat()).toHaveLength(2);
   });
+});
 
-  it('never builds legs from route rows', () => {
-    setScheduleSource([]);
-    installTransat([{ from: 'YUL', to: 'AUA', validFrom: '2026-12-12', validTo: '2027-03-27', source: 'https://example.com/r', checked: '2026-12-17', confidence: 'route' }]);
-    expect(findRoutes('YUL', 'AUA', '2026-12-14', opts).filter(i => i.legs.some(l => l.carrier === 'TS'))).toEqual([]);
+describe('inferred dates', () => {
+  it('accepts the optional flags only as booleans', () => {
+    expect(transatRowProblem({ ...PATTERN, validToInferred: true, validFromInferred: true })).toBeNull();
+    expect(transatRowProblem({ ...PATTERN, validToInferred: 'yes' })).toBe('validToInferred');
   });
-
-  it('never builds legs from pattern rows', () => {
-    setScheduleSource([]);
-    installTransat([PATTERN]);
-    expect(findRoutes('YUL', 'LPA', '2026-12-12', opts).filter(i => i.legs.some(l => l.carrier === 'TS'))).toEqual([]);
+  it('every row whose source gives no end date is flagged (the 8 winter timed rows except Nantes, route rows)', () => {
+    const noEnd = raw.rows.filter(r => r.validToInferred);
+    expect(noEnd.length).toBeGreaterThan(10);
+    expect(raw.rows.filter(r => r.to === 'NTE' || r.from === 'NTE').every(r => !r.validToInferred)).toBe(true);
+    expect(raw.rows.filter(r => r.to === 'DSS').every(r => r.validTo === '2027-03-26' && !r.validToInferred)).toBe(true);
+  });
+  it('starts Montréal–Barcelona on the source effective date, 27 Oct 2026', () => {
+    const out = raw.rows.find(r => r.flight === 'TS260')!;
+    expect(out.validFrom).toBe('2026-10-27');
+    expect(transatOperatesOn(out, '2026-10-27')).toBe(true);   // a Tuesday
+    expect(raw.rows.find(r => r.flight === 'TS261')!.validFrom).toBe('2026-10-28');
+  });
+  it('Aruba, Barbados and Los Cabos carry the day codes of the cited page', () => {
+    const days = (to: string) => raw.rows.find(r => r.from === 'YUL' && r.to === to)!;
+    expect([days('AUA').days, days('BGI').days, days('SJD').days]).toEqual(['6', '37', '4']);
   });
 });

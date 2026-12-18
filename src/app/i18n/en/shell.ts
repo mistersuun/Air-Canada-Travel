@@ -3,6 +3,8 @@ import type { Messages } from '../catalogue';
 /** App shell: nav, tab bar, banners, toasts, page titles, onboarding, shortcuts. */
 export const shell = {
   'shell.skip': 'Skip to content',
+  'shell.settings.loading': 'Loading settings…',
+  'shell.settings.failed': "Couldn't load Settings. Check your connection and try again.",
   'shell.data.failed': "Couldn't load flight schedules. Results are empty, not cancelled.",
   'shell.data.loading': 'Still loading flight schedules. Results are empty until they arrive.',
   'shell.data.ready': 'Flight schedules ready.',

@@ -8,8 +8,6 @@ import { getCoverage, getDestinationCodes, getOriginCodes, type Coverage } from 
 import { deName } from '../../i18n/elision';
 import { t } from '../../i18n/t';
 import { nearestHub } from '../../places/airport-search';
-import { TRANSAT_SITE } from '../../planner/transat';
-import { tt } from '../../planner/transat-text';
 import { installedPartners, partnerDestinations, validUntil } from '../../planner/partners';
 import type { DayCount } from '../../planner/round-trip';
 import {
@@ -135,7 +133,7 @@ export function nearestDays(counts: readonly DayCount[], around: string, max = 3
 // ── Cards ───────────────────────────────────────────────────────────────────
 
 /** Airline names for the codes the data uses; other codes show as they are. */
-const CARRIERS: Readonly<Record<string, string>> = { AC: 'Air Canada', TS: 'Air Transat' }; // i18n-ignore
+const CARRIERS: Readonly<Record<string, string>> = { AC: 'Air Canada' }; // i18n-ignore
 
 export function carrierName(code: string): string {
   return CARRIERS[code] ?? code;
@@ -181,8 +179,6 @@ export interface LegView {
   partner: PartnerView | null;
   /** The flight page (hub → destination legs of Air Canada with a number), else null. */
   link: { path: string[]; query: Record<string, string> } | null;
-  /** Air Transat legs: where to check the flight (airtransat.com), never Air Canada's flight status. */
-  ext: { url: string; text: string; aria: string } | null;
   aria: string;
 }
 
@@ -248,7 +244,6 @@ export function legView(l: RouteLeg, fmt: TimeFormat): LegView {
     flight, carrier, from: l.origin, to: l.dest, dep, arr, plus: formatDayOffset(l.arrDayOffset), kind: l.kind, badge,
     partner: partnerView(l),
     link: legLink(l),
-    ext: l.carrier === 'TS' ? { url: TRANSAT_SITE, text: tt('planner.transat.check'), aria: tt('planner.transat.checkAria') } : null,
     aria: t('planner.search.legAria', { flight, carrier, from: l.origin, dep, to: l.dest, arr, kind: badge }),
   };
 }

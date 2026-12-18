@@ -67,6 +67,14 @@ interface ToastView {
     @if (state.settingsOpen()) {
       @defer (on immediate) {
         <app-settings (closed)="state.closeSettings()" />
+      } @placeholder {
+        <div class="settings-wait" role="status" data-settings-loading>{{ t('shell.settings.loading') }}</div>
+      } @error {
+        <div class="settings-wait" role="alert" data-settings-error>
+          <span>{{ t('shell.settings.failed') }}</span>
+          <button type="button" class="ui-tag ui-tag--amber" (click)="retrySettings()" data-settings-retry>{{ t('common.retry') }}</button>
+          <button type="button" class="ui-tag ui-tag--neutral" (click)="state.closeSettings()">{{ t('common.close') }}</button>
+        </div>
       }
     }
     @if (state.shortcutsOpen()) {
@@ -89,10 +97,21 @@ interface ToastView {
       padding: 10px 16px; font-size: 13.5px; font-weight: 600;
       background: color-mix(in srgb, var(--amber) 15%, var(--bg)); color: var(--amber-ink);
     }
+    .settings-wait {
+      position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)) 12px; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      padding: 12px 16px; border-radius: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--hair); font-size: 14px; font-weight: 600;
+    }
+    .settings-wait button { min-height: 44px; padding: 0 14px; }
     .data-banner button { font-size: 13px; padding: 5px 12px; }
   `],
 })
 export class AppComponent {
+  /** Opens the deferred Settings chunk again after a failed load. */
+  protected retrySettings(): void {
+    this.state.closeSettings();
+    setTimeout(() => this.state.openSettings(), 50);
+  }
+
   protected readonly t = t;
   // Set by the app initializer already; injected here too so the shell never renders before it.
   private readonly i18n = inject(LocaleService);

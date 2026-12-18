@@ -19,6 +19,10 @@ export interface MeetPayload {
   b?: MeetSide;
 }
 
+/** What reading a link gives: a payload, 'old' (an earlier link format) or null (missing, damaged, not ours). */
+export type MeetParsed = MeetPayload | { kind: 'old' } | null;
+const OLD_LINK = { kind: 'old' } as const;
+
 /** Fragments longer than this are not opened. */
 export const MAX_MEET_FRAGMENT = 3000;
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
@@ -26,10 +30,15 @@ const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const IV_RE = /^[A-Za-z0-9_-]{16}$/;
 const CT_RE = /^[A-Za-z0-9_-]{16,2000}$/;
 
-const compact = (s: MeetSide) => [s.home, s.airlines.join(','), s.from, s.to, s.minNights, s.maxNights, s.maxStops];
+/** Link format. 2: one airline per person ('AC' or 'TS'). Format 1 (a list of airlines) links are refused with a clear message. */
+export const MEET_LINK_VERSION = 2;
+/** Longest decompressed text read from a link (a real payload is under 400 bytes). */
+export const MAX_MEET_JSON = 16 * 1024;
+
+const compact = (s: MeetSide) => [s.home, s.carrier, s.from, s.to, s.minNights, s.maxNights, s.maxStops];
 const expand = (v: unknown): MeetSide | null => {
   if (!Array.isArray(v) || v.length < 7) return null;
-  return sanitizeSide({ home: v[0], airlines: String(v[1]).split(','), from: v[2], to: v[3], minNights: v[4], maxNights: v[5], maxStops: v[6] });
+  return sanitizeSide({ home: v[0], carrier: v[1], from: v[2], to: v[3], minNights: v[4], maxNights: v[5], maxStops: v[6] });
 };
 
 async function pack(text: string): Promise<string> {
@@ -46,15 +55,18 @@ async function pack(text: string): Promise<string> {
 async function unpack(s: string): Promise<string | null> {
   try {
     const bytes = fromBase64Url(s.slice(1));
-    if (s[0] === 'j') return new TextDecoder().decode(bytes);
-    if (s[0] === 'z' && hasCompression()) return new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw' as CompressionFormat)));
+    if (s[0] === 'j') return bytes.length > MAX_MEET_JSON ? null : new TextDecoder().decode(bytes);
+    if (s[0] === 'z' && hasCompression()) {
+      const out = await pipe(bytes, new DecompressionStream('deflate-raw' as CompressionFormat), MAX_MEET_JSON);
+      return out ? new TextDecoder().decode(out) : null;
+    }
   } catch { /* unreadable */ }
   return null;
 }
 
 /** `${origin}/meetup#…` for a payload. */
 export async function buildMeetLink(origin: string, p: MeetPayload): Promise<string> {
-  const json = JSON.stringify([p.kind === 'reply' ? 'r' : 'i', compact(p.a), ...(p.b ? [compact(p.b)] : [])]);
+  const json = JSON.stringify([MEET_LINK_VERSION, p.kind === 'reply' ? 'r' : 'i', compact(p.a), ...(p.b ? [compact(p.b)] : [])]);
   const id = newGroupId();
   const key = await generateGroupKey();
   const sealed = await encryptText(await pack(json), key, id);
@@ -62,7 +74,7 @@ export async function buildMeetLink(origin: string, p: MeetPayload): Promise<str
 }
 
 /** The payload in a fragment ('#i=…', 'i=…') or a whole pasted link; null when it is missing, cut short, altered or not ours. */
-export async function parseMeetFragment(input: string | null | undefined): Promise<MeetPayload | null> {
+export async function parseMeetFragment(input: string | null | undefined): Promise<MeetParsed> {
   if (!input) return null;
   const frag = input.includes('#') ? input.slice(input.indexOf('#') + 1) : input;
   if (frag.length > MAX_MEET_FRAGMENT) return null;
@@ -74,13 +86,16 @@ export async function parseMeetFragment(input: string | null | undefined): Promi
   if (!json) return null;
   try {
     const v = JSON.parse(json) as unknown[];
-    const a = expand(v[1]);
+    // Format 1 had no version number (its first item was 'i' or 'r'): say so instead of reading it half-way.
+    if (v[0] === 'i' || v[0] === 'r') return OLD_LINK;
+    if (v[0] !== MEET_LINK_VERSION) return null;
+    const a = expand(v[2]);
     if (!a) return null;
-    if (v[0] === 'r') {
-      const b = expand(v[2]);
+    if (v[1] === 'r') {
+      const b = expand(v[3]);
       return b ? { kind: 'reply', a, b } : null;
     }
-    return v[0] === 'i' ? { kind: 'invite', a } : null;
+    return v[1] === 'i' ? { kind: 'invite', a } : null;
   } catch {
     return null;
   }

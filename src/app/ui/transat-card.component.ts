@@ -7,7 +7,7 @@ import {
   TRANSAT_HOST, TRANSAT_SITE, transatAt, transatDayNames, transatPair, transatStale, type TransatRow,
 } from '../planner/transat';
 import { AppStateService } from '../state/app-state.service';
-import { formatClock, formatKey, weekdayShort } from '../utils/time';
+import { formatClock, formatDayOffset, formatKey, weekdayShort } from '../utils/time';
 import { airportDisplayName } from './format';
 
 interface RowView {
@@ -24,6 +24,14 @@ interface RowView {
 
 let nextId = 0;
 
+/** The operating window: a firm range only when the source states both ends; otherwise what is and is not published. */
+function windowText(r: TransatRow, date: (k: string) => string): string {
+  if (r.validToInferred && r.validFromInferred) return tt('planner.transat.windowFromOnly');
+  if (r.validToInferred) return tt('planner.transat.windowFrom', { start: date(r.validFrom) });
+  if (r.validFromInferred) return tt('planner.transat.windowUntil', { end: date(r.validTo) });
+  return tt('planner.transat.window', { start: date(r.validFrom), end: date(r.validTo) });
+}
+
 /**
  * "Air Transat" rows for a place (`code`) or a city pair (`code` + `other`),
  * shown only while the traveller has Air Transat on. Pattern rows say the
@@ -37,7 +45,7 @@ let nextId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (views().length) {
-      <section class="ts" data-transat-card [attr.aria-labelledby]="hid">
+      <section class="ts" data-transat-card tabindex="-1" [attr.aria-labelledby]="hid">
         <p class="ts__t" [id]="hid"><span class="ui-tag ui-tag--neutral" data-transat-badge>{{ tt('planner.transat.name') }}</span> <b>{{ tt('planner.transat.title') }}</b></p>
         <p class="ts__s ui-sub">{{ tt('planner.transat.sub') }}</p>
         <ul class="ts__l">
@@ -118,9 +126,11 @@ export class TransatCardComponent {
         key: `${r.from}${r.to}${r.validFrom}${i}`,
         route,
         days: r.days === undefined ? tt('planner.transat.flies') : transatDayNames(r.days, weekdayShort),
-        window: tt('planner.transat.window', { start: date(r.validFrom), end: date(r.validTo) }),
+        window: windowText(r, date),
         detail: r.confidence === 'timed'
-          ? tt('planner.transat.timed', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt) })
+          ? (r.arrDay ?? 0) !== 0
+            ? tt('planner.transat.timedPlus', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt), plus: formatDayOffset(r.arrDay!) })
+            : tt('planner.transat.timedLocal', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt) })
           : tt('planner.transat.timesUnknown'),
         checked: tt('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
         stale: transatStale(r, today),

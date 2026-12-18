@@ -9,7 +9,7 @@ import { AirportIndexService } from '../../places/airport-index.service';
 import { getOriginCodes } from '../../data/schedule-index';
 import { partnerDestinations } from '../../planner/partners';
 import { TransatCardComponent } from '../../ui/transat-card.component';
-import { tt } from '../../planner/transat-text';
+import { TransatAlsoComponent } from '../../ui/transat-also.component';
 import { TransatService } from '../../planner/transat.service';
 import { PartnersService } from '../../planner/partners.service';
 import { stripKeys, type DayCount } from '../../planner/round-trip';
@@ -87,7 +87,7 @@ function idle(fn: () => void): () => void {
 @Component({
   selector: 'app-search-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet, ThingsCardComponent, TransatCardComponent],
+  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet, ThingsCardComponent, TransatCardComponent, TransatAlsoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare sr">
@@ -196,10 +196,6 @@ function idle(fn: () => void): () => void {
                           <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
                         </div>
                       }
-                      @if (l.ext; as x) {
-                        <p class="leg__n" data-transat-leg>{{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="x.url" target="_blank" rel="noopener noreferrer"
-                          [attr.aria-label]="x.aria">{{ x.text }}</a></p>
-                      }
                       @if (l.partner; as p) {
                         <div class="leg__p" data-partner>
                           @if (p.alliance) { <span class="ui-tag ui-tag--neutral" data-alliance>{{ p.alliance }}</span> }
@@ -226,6 +222,7 @@ function idle(fn: () => void): () => void {
             <button type="button" class="ui-link more" (click)="showAll(s.id)" data-show-more>{{ t('planner.search.showMore', { n: cards.length - visible(s, cards).length }) }}</button>
           }
         </ng-template>
+        <app-transat-also [from]="q.from" [to]="q.to" />
         <app-transat-card [code]="q.from" [other]="q.to" [fmt]="state.timeFormat()" />
         <app-things-card class="things" variant="sheet" [code]="q.to" [place]="place(q.to)" data-search-things />
         <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, ac: mct().ac, partner: mct().partner }) }}</p>
@@ -292,7 +289,6 @@ function idle(fn: () => void): () => void {
 })
 export class SearchPage {
   protected readonly t = t;
-  protected readonly tt = tt;
   protected readonly state = inject(AppStateService);
   private readonly prefs = inject(PrefsService);
   private readonly router = inject(Router);

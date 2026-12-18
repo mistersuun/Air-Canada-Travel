@@ -19,6 +19,7 @@ import { calendarPath, destPath, planPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { StayChipsComponent } from '../../ui/stay-chips.component';
 import { TransatCardComponent } from '../../ui/transat-card.component';
+import { TransatAlsoComponent } from '../../ui/transat-also.component';
 import { tt } from '../../planner/transat-text';
 import { TransatService } from '../../planner/transat.service';
 import { TRANSAT_CODE } from '../../planner/transat';
@@ -74,7 +75,7 @@ function writeLegendOpen(open: boolean): void {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent, TransatCardComponent],
+  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent, TransatCardComponent, TransatAlsoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wash" aria-hidden="true"></div>
@@ -178,6 +179,7 @@ function writeLegendOpen(open: boolean): void {
             </div>
           }
 
+          <app-transat-also [from]="state.hub()" [to]="d.code" />
           <app-transat-card [code]="state.hub()" [other]="d.code" [fmt]="state.timeFormat()" />
 
           <footer class="ft">

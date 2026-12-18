@@ -10,8 +10,9 @@
  *  - 'pattern': route + weekdays + season only. Shown as day-level
  *    availability ("times not published"); never fed to the timed route
  *    finder, so no connection is ever built on a time we do not have.
- *  - 'timed': also a verified flight number and local times. These become
- *    ordinary legs (carrier 'TS', kind 'published') for the route finder.
+ *  - 'timed': also a verified flight number and local times. Shown as nonstop flights in
+ *    the Air Transat card and Meet up. Never fed to the route finder: people have one
+ *    airline's discount, so Air Canada and Air Transat flights are never combined.
  *
  * The installed rows are empty unless the traveller turned Air Transat on
  * (TransatService installs and clears them), so with the toggle off the app
@@ -19,7 +20,7 @@
  */
 import { airportTz } from '../utils/airports';
 import { MINUTE_MS, addDays, isDateKey, toUtcMs, weekdayIndex } from '../utils/time';
-import { registerLegSource, type RouteLeg } from './route-finder';
+import type { RouteLeg } from './route-finder';
 
 export const TRANSAT_URL = 'data/transat.json';
 export const TRANSAT_SITE = 'https://www.airtransat.com/';
@@ -34,7 +35,15 @@ export interface TransatRow {
   /** ISO weekdays the flight operates, Mon = 1 … Sun = 7 ('36'). Absent on 'route' rows (days not published). */
   days?: string;
   validFrom: string;
+  /** True when the source states no start date: `validFrom` is derived (shown as "start not published"). */
+  validFromInferred?: boolean;
+  /**
+   * Last day we offer the row. When `validToInferred` is true the source states no end date and this is only a
+   * horizon (a season edge, or the day before the clocks change so a fixed local time stays right); the card then
+   * says "season end not published" instead of showing a firm range.
+   */
   validTo: string;
+  validToInferred?: boolean;
   /** Verified flight number ('TS123'); only when it was read from a public page. */
   flight?: string;
   /** 'HH:MM' local at `from` (verified only). */
@@ -69,6 +78,7 @@ export function transatRowProblem(r: unknown): string | null {
   if (!IATA.test(s('to')) || s('to') === s('from')) return 'to';
   if (!isDateKey(o['validFrom'])) return 'validFrom';
   if (!isDateKey(o['validTo']) || (o['validTo'] as string) < (o['validFrom'] as string)) return 'validTo';
+  for (const k of ['validFromInferred', 'validToInferred']) if (o[k] !== undefined && typeof o[k] !== 'boolean') return k;
   if (!/^https:\/\/\S+$/.test(s('source'))) return 'source';
   if (!isDateKey(o['checked'])) return 'checked';
   if (o['also'] !== undefined && !(Array.isArray(o['also']) && o['also'].every(u => typeof u === 'string' && /^https:\/\/\S+$/.test(u)))) return 'also';
@@ -110,7 +120,7 @@ export function transatStale(r: Pick<TransatRow, 'checked'>, today: string): boo
   return today > addDays(r.checked, TRANSAT_STALE_DAYS);
 }
 
-/** A timed row on one local departure date as a route leg (carrier 'TS', kind 'published'). */
+/** A timed row on one local departure date as a nonstop flight (carrier 'TS'). */
 export function transatLeg(r: TransatRow, dateKey: string): RouteLeg {
   const depUtc = toUtcMs(dateKey, r.dep!, airportTz(r.from));
   const arrDateKey = addDays(dateKey, r.arrDay ?? 0);
@@ -122,35 +132,19 @@ export function transatLeg(r: TransatRow, dateKey: string): RouteLeg {
   };
 }
 
-/** Legs of the timed rows on local dates D−before … D+after. Pattern rows never produce legs. */
-export function transatLegs(rows: readonly TransatRow[], dateKey: string, before: number, after: number): RouteLeg[] {
-  const out: RouteLeg[] = [];
-  for (let i = -before; i <= after; i++) {
-    const k = addDays(dateKey, i);
-    for (const r of rows) if (r.confidence === 'timed' && r.dep && r.arr && transatOperatesOn(r, k)) out.push(transatLeg(r, k));
-  }
-  return out;
-}
-
 // ── Installed rows ──────────────────────────────────────────────────────────
 
 let installed: readonly TransatRow[] = [];
-let version = 0;
 
-/** Installs the rows the traveller asked to see (null or []: none). Bumps the version the route finder's caches watch. */
+/** Installs the rows the traveller asked to see (null or []: none). */
 export function installTransat(rows: readonly TransatRow[] | null): void {
   const next = rows ?? [];
   if (next.length === 0 && installed.length === 0) return;
   installed = next;
-  version++;
 }
 
 export function installedTransat(): readonly TransatRow[] {
   return installed;
-}
-
-export function transatVersion(): number {
-  return version;
 }
 
 /** Rows flying exactly from → to. */
@@ -172,6 +166,3 @@ export function transatPair(a: string, b: string, rows: readonly TransatRow[] = 
 export function transatDayNames(days: string, name: (isoIndex: number) => string): string {
   return [...days].sort().map(d => name(+d - 1)).join(', ');
 }
-
-// The route finder reads Air Transat legs through this hook, so it carries none of this module until it loads.
-registerLegSource({ version: transatVersion, legs: (dateKey, before, after) => transatLegs(installed, dateKey, before, after) });

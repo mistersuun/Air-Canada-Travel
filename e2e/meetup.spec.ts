@@ -98,8 +98,7 @@ test('two Air Transat people: the timed flights are listed, with the non-affilia
   const problems = await watchErrors(page);
   await page.goto('/meetup');
   await fillSide(page, 'YUL');
-  await page.check('[data-airline=TS]');
-  await page.uncheck('[data-airline=AC]');
+  await page.check('[data-airline=TS]');   // one discount: a radio, so choosing Air Transat unchooses Air Canada
   await page.click('[data-meet-submit]');
   const link = await page.locator('[data-meet-invite] [data-meet-link]').inputValue();
   const b = await context.newPage();
@@ -107,7 +106,6 @@ test('two Air Transat people: the timed flights are listed, with the non-affilia
   await b.goto(link);
   await fillSide(b, 'YYZ');
   await b.check('[data-airline=TS]');
-  await b.uncheck('[data-airline=AC]');
   await b.click('[data-meet-submit]');
   const lpa = b.locator('[data-meet-card][data-dest=LPA]');
   await expect(lpa).toBeVisible();

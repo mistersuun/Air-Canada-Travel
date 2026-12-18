@@ -3,9 +3,11 @@
  * benefits, be on the same dates? Pure matching over the published schedules
  * and the optional Air Transat rows. Facts only: no odds, no prices.
  *
- * Each side names a home airport, the airlines that person can use and a date
- * window. A destination is a candidate when both can fly there and back with
- * their own airlines. Per destination the module finds the stay windows where
+ * Each side names a home airport, the ONE airline that person's discount is on
+ * (Air Canada or Air Transat; people have one, so the two are never combined
+ * for a person) and a date window. A destination is a candidate when both can
+ * fly there and back with their own airline, or when one person's home airport
+ * is the meeting place and only the other flies. Per destination the module finds the stay windows where
  * both are there together for at least `minNights`, and lists each person's
  * outbound and return options for the best few.
  *
@@ -14,16 +16,17 @@
  * level (days not published). Day and season options never rank above timed ones.
  *
  * Scope kept simple: Air Canada published legs (nonstop, or one connection over
- * an Air Canada hub) for a person whose airlines include AC; Air Transat
- * nonstop rows for a person whose airlines include TS. No partner legs.
+ * an Air Canada hub) for an AC person; Air Transat nonstop rows for a TS person.
+ * No partner legs, and no Air Canada + Air Transat connections.
  */
-import { getDestinationCodes, getOriginCodes } from '../data/schedule-index';
-import { BENEFIT_AIRLINES } from '../state/prefs.service';
+import { getCoverage, getDestinationCodes, getOriginCodes } from '../data/schedule-index';
 import { directItineraries, findItineraries, NO_OPTS, type ConnectOptions, type Itinerary } from '../utils/connections';
 import { isHub } from '../utils/airports';
 import { addDays, diffDays, isDateKey } from '../utils/time';
 import { transatBetween, transatLeg, transatOperatesOn, type TransatRow } from '../planner/transat';
 
+export type Carrier = 'AC' | 'TS';
+export const CARRIERS: readonly Carrier[] = ['AC', 'TS'];
 export type Conf = 'timed' | 'day' | 'season';
 const RANK: Record<Conf, number> = { timed: 0, day: 1, season: 2 };
 const worst = (a: Conf, b: Conf): Conf => (RANK[a] >= RANK[b] ? a : b);
@@ -40,8 +43,8 @@ const IATA = /^[A-Z]{3}$/;
 /** One person's side. Dates are local date keys. */
 export interface MeetSide {
   home: string;
-  /** IATA codes of the airlines this person can use ('AC', 'TS'). */
-  airlines: string[];
+  /** The one airline this person's discount is on. */
+  carrier: Carrier;
   /** Earliest day to leave. */
   from: string;
   /** Latest day to be back home. */
@@ -58,13 +61,14 @@ export function sanitizeSide(raw: unknown): MeetSide | null {
   const o = raw as Record<string, unknown>;
   const home = typeof o['home'] === 'string' ? o['home'].toUpperCase() : '';
   if (!IATA.test(home)) return null;
-  const airlines = Array.isArray(o['airlines']) ? BENEFIT_AIRLINES.filter(c => (o['airlines'] as unknown[]).includes(c)) : [];
-  if (!airlines.length) return null;
+  // Exactly one airline: a list, or two airlines, is not a side (old two-airline data is rejected, never half-read).
+  const carrier = o['carrier'];
+  if (carrier !== 'AC' && carrier !== 'TS') return null;
   if (!isDateKey(o['from']) || !isDateKey(o['to']) || o['to'] < o['from']) return null;
   const n = (v: unknown, d: number) => Math.min(MAX_NIGHTS, Math.max(1, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
   const minNights = n(o['minNights'], 2);
   const maxNights = Math.max(minNights, n(o['maxNights'], 7));
-  return { home, airlines: [...airlines], from: o['from'], to: o['to'], minNights, maxNights, maxStops: o['maxStops'] === 0 ? 0 : 1 };
+  return { home, carrier, from: o['from'], to: o['to'], minNights, maxNights, maxStops: o['maxStops'] === 0 ? 0 : 1 };
 }
 
 export interface MeetLeg {
@@ -94,8 +98,10 @@ export interface MeetTrip {
 export interface MeetEnv {
   /** Today (local), so nothing in the past is offered. */
   today: string;
-  /** Air Transat rows (only used for a side whose airlines include TS). */
+  /** Air Transat rows (only used for a TS side). */
   ts: readonly TransatRow[];
+  /** The Air Transat file could not be loaded: a TS side then has no flights, which is not "no match". */
+  tsFailed?: boolean;
   connect?: ConnectOptions;
   /** Stop scanning after this many ms of work (default 12 000). */
   budgetMs?: number;
@@ -112,6 +118,8 @@ export interface MeetPart {
   leave: string;
   out: MeetTrip[];
   back: MeetTrip[];
+  /** True for the person whose home airport is the meeting place: they do not fly (no `out` or `back`). */
+  stays?: boolean;
 }
 
 export interface MeetWindow {
@@ -127,10 +135,12 @@ export interface MeetWindow {
 
 export interface MeetDest {
   dest: string;
+  /** Set when the meeting place is one person's home airport: that person ('a' or 'b') stays and only the other flies. */
+  host?: 'a' | 'b';
   conf: Conf;
   nights: number;
   stops: number;
-  /** Date combinations found (all stay windows), of which `windows` are the best few. */
+  /** Distinct date combinations found (different arrival and leave days for each person), of which `windows` are the best few. */
   count: number;
   windows: MeetWindow[];
 }
@@ -140,8 +150,12 @@ export interface MeetResult {
   /** Destinations that matched (before the cap). */
   total: number;
   candidates: number;
+  /** Candidates looked at before the time budget ended the scan (= candidates when complete). */
+  scanned: number;
   /** True when the time budget ended the scan early. */
   truncated: boolean;
+  /** Why there is nothing, when that is not simply "no match". */
+  why: 'pastWindow' | 'outsideData' | 'tsUnavailable' | null;
   /** True when a window was longer than MAX_WINDOW_DAYS and was cut. */
   clamped: boolean;
   /** Some option uses Air Transat. */
@@ -167,14 +181,14 @@ function acTrip(it: Itinerary): MeetTrip {
   };
 }
 
-/** Every option for `side` flying o → d, leaving o on local `day`. Air Canada published legs and the side's Air Transat rows. */
+/** Every option for `side` flying o → d, leaving o on local `day`: Air Canada published legs for an AC side, Air Transat rows for a TS side, never both. */
 export function tripsOn(side: MeetSide, o: string, d: string, day: string, env: Pick<MeetEnv, 'ts' | 'connect'>): MeetTrip[] {
   const out: MeetTrip[] = [];
-  if (side.airlines.includes('AC')) {
+  if (side.carrier === 'AC') {
     for (const it of directItineraries(o, d, day)) if (!it.estimated) out.push(acTrip(it));
     if (side.maxStops >= 1) for (const it of findItineraries(o, d, day, env.connect ?? NO_OPTS)) if (!it.estimated) out.push(acTrip(it));
   }
-  if (side.airlines.includes('TS')) {
+  else {
     for (const r of transatBetween(o, d, env.ts)) {
       if (!transatOperatesOn(r, day)) continue;
       if (r.confidence === 'timed' && r.dep && r.arr) {
@@ -207,20 +221,26 @@ interface Plan {
   back: Map<string, MeetTrip[]>;
 }
 
-function planFor(side: MeetSide, dest: string, win: { from: string; to: string }, env: MeetEnv): Plan {
+/** Season-level (route-only) rows would match every day of a long season; only this many days are offered per direction. */
+export const MAX_SEASON_DAYS = 7;
+
+async function planFor(side: MeetSide, dest: string, win: { from: string; to: string }, env: MeetEnv, tick: () => Promise<void>): Promise<Plan> {
   const out = new Map<string, MeetTrip[]>();
   const back = new Map<string, MeetTrip[]>();
+  const seasonDays = { out: new Set<string>(), back: new Set<string>() };
   const n = diffDays(win.from, win.to);
+  const keep = (m: Map<string, MeetTrip[]>, key: string, t: MeetTrip, dir: 'out' | 'back') => {
+    if (t.conf === 'season') {
+      if (!seasonDays[dir].has(key) && seasonDays[dir].size >= MAX_SEASON_DAYS) return;
+      seasonDays[dir].add(key);
+    }
+    (m.get(key) ?? m.set(key, []).get(key)!).push(t);
+  };
   for (let i = 0; i <= n; i++) {
     const day = addDays(win.from, i);
-    for (const t of tripsOn(side, side.home, dest, day, env)) {
-      if (t.arrDate > win.to) continue;
-      (out.get(t.arrDate) ?? out.set(t.arrDate, []).get(t.arrDate)!).push(t);
-    }
-    for (const t of tripsOn(side, dest, side.home, day, env)) {
-      if (t.arrDate > win.to) continue;
-      (back.get(day) ?? back.set(day, []).get(day)!).push(t);
-    }
+    for (const t of tripsOn(side, side.home, dest, day, env)) if (t.arrDate <= win.to) keep(out, t.arrDate, t, 'out');
+    for (const t of tripsOn(side, dest, side.home, day, env)) if (t.arrDate <= win.to) keep(back, day, t, 'back');
+    await tick();
   }
   for (const m of [out, back]) for (const [k, v] of m) m.set(k, v.sort(sortTrips).slice(0, OPTIONS_PER_DAY));
   return { out, back };
@@ -289,13 +309,13 @@ function bestWindows(all: MeetWindow[]): MeetWindow[] {
 export function reachSet(side: MeetSide, ts: readonly TransatRow[], dir: 'to' | 'from'): Set<string> {
   const set = new Set<string>();
   const next = dir === 'to' ? getDestinationCodes : getOriginCodes;
-  if (side.airlines.includes('AC')) {
+  if (side.carrier === 'AC') {
     for (const c of next(side.home)) {
       set.add(c);
       if (side.maxStops >= 1 && isHub(c)) for (const c2 of next(c)) set.add(c2);
     }
   }
-  if (side.airlines.includes('TS')) {
+  else {
     for (const r of ts) {
       if (dir === 'to' && r.from === side.home) set.add(r.to);
       if (dir === 'from' && r.to === side.home) set.add(r.from);
@@ -311,6 +331,43 @@ export function candidateDests(a: MeetSide, b: MeetSide, ts: readonly TransatRow
   return [...sets[0]].filter(c => c !== b.home && sets.every(s => s.has(c))).sort();
 }
 
+/**
+ * Meeting at someone's home airport: `host` stays, the other flies there and back. Listed for each person whose
+ * home the other can reach and return from.
+ */
+export function hostDests(a: MeetSide, b: MeetSide, ts: readonly TransatRow[]): { dest: string; host: 'a' | 'b' }[] {
+  if (a.home === b.home) return [];
+  const out: { dest: string; host: 'a' | 'b' }[] = [];
+  if (reachSet(b, ts, 'to').has(a.home) && reachSet(b, ts, 'from').has(a.home)) out.push({ dest: a.home, host: 'a' });
+  if (reachSet(a, ts, 'to').has(b.home) && reachSet(a, ts, 'from').has(b.home)) out.push({ dest: b.home, host: 'b' });
+  return out;
+}
+
+/** Most-served places first (a cheap relevance), so a budget cut drops the obscure ones, not the alphabet's tail. */
+function popularity(code: string): number {
+  return getOriginCodes(code).length + getDestinationCodes(code).length;
+}
+
+/** Visit windows: the host is at home all along, the visitor's own stay (out day to back day) is the window. */
+export function visitWindows(visitor: Plan, visitorIs: 'a' | 'b', hostWin: { from: string; to: string }, minNights: number, maxNights: number): MeetWindow[] {
+  const outs = sortedKeys(visitor.out), backs = sortedKeys(visitor.back);
+  const wins: MeetWindow[] = [];
+  for (const s of outs) {
+    if (s < hostWin.from) continue;
+    for (const e of backs) {
+      const nights = diffDays(s, e);
+      if (nights < minNights) continue;
+      if (nights > maxNights) break;
+      if (e > hostWin.to) break;
+      const pv: MeetPart = { arrive: s, leave: e, out: visitor.out.get(s)!, back: visitor.back.get(e)! };
+      const ph: MeetPart = { arrive: s, leave: e, out: [], back: [], stays: true };
+      const firsts = [pv.out[0], pv.back[0]];
+      wins.push({ start: s, end: e, nights, a: visitorIs === 'a' ? pv : ph, b: visitorIs === 'a' ? ph : pv, stops: firsts.reduce((n, t) => n + t.stops, 0), conf: firsts.reduce<Conf>((c, t) => worst(c, t.conf), 'timed') });
+    }
+  }
+  return wins;
+}
+
 const macrotask = () => new Promise<void>(r => setTimeout(r, 0));
 
 /** Matches two sides. Bounded: the window is cut to MAX_WINDOW_DAYS, the work to a time budget, the list to MAX_RESULTS. */
@@ -320,29 +377,50 @@ export async function computeMeetup(a: MeetSide, b: MeetSide, env: MeetEnv): Pro
   const budget = env.budgetMs ?? 12_000;
   const cap = env.maxResults ?? MAX_RESULTS;
   const wa = sideWindow(a, env.today), wb = sideWindow(b, env.today);
-  const res: MeetResult = { dests: [], total: 0, candidates: 0, truncated: false, clamped: !!(wa?.clamped || wb?.clamped), usesTs: false, hasUntimed: false };
-  if (!wa || !wb) return res;
+  const res: MeetResult = { dests: [], total: 0, candidates: 0, scanned: 0, truncated: false, why: null, clamped: !!(wa?.clamped || wb?.clamped), usesTs: false, hasUntimed: false };
+  if (!wa || !wb) { res.why = 'pastWindow'; return res; }
+  if ((a.carrier === 'TS' || b.carrier === 'TS') && env.tsFailed) { res.why = 'tsUnavailable'; return res; }
+  const cov = getCoverage();
+  // An Air Canada side whose whole window lies beyond the published schedules: "not published yet", not "no match".
+  const beyond = (s: MeetSide, w: { from: string; to: string }) => s.carrier === 'AC' && !!cov.from && !!cov.to && (w.from > cov.to || w.to < cov.from);
+  if (beyond(a, wa) || beyond(b, wb)) { res.why = 'outsideData'; return res; }
   const minN = Math.max(a.minNights, b.minNights), maxN = Math.min(a.maxNights, b.maxNights);
   if (maxN < minN) return res;
-  const cands = candidateDests(a, b, env.ts);
+  type Cand = { dest: string; host?: 'a' | 'b' };
+  const cands: Cand[] = [
+    ...candidateDests(a, b, env.ts).sort((x, y) => popularity(y) - popularity(x) || x.localeCompare(y)).map(dest => ({ dest })),
+    ...hostDests(a, b, env.ts),
+  ];
   res.candidates = cands.length;
   const t0 = now();
   let lastYield = t0;
+  const tick = async () => { if (now() - lastYield > 12) { await yieldNow(); lastYield = now(); } };
   const found: MeetDest[] = [];
-  for (const dest of cands) {
+  for (const c of cands) {
     if (now() - t0 > budget) { res.truncated = true; break; }
-    const pa = planFor(a, dest, wa, env);
-    if (pa.out.size && pa.back.size) {
-      const pb = planFor(b, dest, wb, env);
-      if (pb.out.size && pb.back.size) {
-        const wins = stayWindows(pa, pb, minN, maxN);
-        if (wins.length) {
-          const best = bestWindows(wins);
-          found.push({ dest, conf: best[0].conf, nights: best[0].nights, stops: best[0].stops, count: wins.length, windows: best });
-        }
+    res.scanned++;
+    let wins: MeetWindow[] = [];
+    if (c.host) {
+      // The host stays home; the other flies out and back inside their own window and the host's dates.
+      const visitorIsA = c.host === 'b';
+      const vs = visitorIsA ? a : b, vw = visitorIsA ? wa : wb, hw = visitorIsA ? wb : wa;
+      const pv = await planFor(vs, c.dest, vw, env, tick);
+      if (pv.out.size && pv.back.size) {
+        wins = visitWindows(pv, visitorIsA ? 'a' : 'b', hw, minN, maxN);
+      }
+    } else {
+      const pa = await planFor(a, c.dest, wa, env, tick);
+      if (pa.out.size && pa.back.size) {
+        const pb = await planFor(b, c.dest, wb, env, tick);
+        if (pb.out.size && pb.back.size) wins = stayWindows(pa, pb, minN, maxN);
       }
     }
-    if (now() - lastYield > 12) { await yieldNow(); lastYield = now(); }
+    if (wins.length) {
+      const best = bestWindows(wins);
+      const distinct = new Set(wins.map(w => `${w.a.arrive}|${w.a.leave}|${w.b.arrive}|${w.b.leave}`)).size;
+      found.push({ dest: c.dest, ...(c.host ? { host: c.host } : {}), conf: best[0].conf, nights: best[0].nights, stops: best[0].stops, count: distinct, windows: best });
+    }
+    await tick();
   }
   found.sort((x, y) => RANK[x.conf] - RANK[y.conf] || y.nights - x.nights || x.stops - y.stops || (x.windows[0].start < y.windows[0].start ? -1 : x.windows[0].start > y.windows[0].start ? 1 : 0) || x.dest.localeCompare(y.dest));
   res.total = found.length;

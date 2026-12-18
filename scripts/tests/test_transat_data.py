@@ -11,6 +11,9 @@ HTTPS = re.compile(r"^https://\S+$")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+NEWEST = max(date.fromisoformat(r["checked"]) for r in DATA["rows"])
+
+
 def d(s):
     return date.fromisoformat(s)
 
@@ -27,7 +30,10 @@ def test_every_row_is_valid():
         assert d(r["validFrom"]) <= d(r["validTo"]), who
         assert HTTPS.match(r["source"]), who
         assert all(HTTPS.match(u) for u in r.get("also", [])), who
-        assert 0 <= (date.today() - d(r["checked"])).days <= 180, f"{who}: re-check and bump `checked`"
+        # No real clock: staleness (180 days) is a UI tag in the app. Here `checked` is compared with the file's own newest date.
+        assert 0 <= (NEWEST - d(r["checked"])).days <= 30, f"{who}: rows are checked together; re-check and bump `checked`"
+        for k in ("validFromInferred", "validToInferred"):
+            assert isinstance(r.get(k, False), bool), f"{who}: {k}"
         conf = r["confidence"]
         assert conf in ("route", "pattern", "timed"), who
         if conf == "route":

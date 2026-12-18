@@ -31,7 +31,8 @@ describe('sanitizePrefs', () => {
     expect(DEFAULT_PREFS.benefitAirlines).toEqual(['AC']);
     expect(sanitizePrefs({ showTransat: true }).showTransat).toBe(true);
     expect(sanitizePrefs({ showTransat: 'yes' }).showTransat).toBeNull();
-    expect(sanitizePrefs({ benefitAirlines: ['TS', 'XX', 'AC', 'TS'] }).benefitAirlines).toEqual(['AC', 'TS']);
+    expect(sanitizePrefs({ benefitAirlines: ['TS', 'XX', 'AC', 'TS'] }).benefitAirlines).toEqual(['AC']);   // both stored: AC is primary
+    expect(sanitizePrefs({ benefitAirlines: ['TS'] }).benefitAirlines).toEqual(['TS']);
     expect(sanitizePrefs({ benefitAirlines: ['XX'] }).benefitAirlines).toEqual(['AC']);
     expect(sanitizePrefs({ benefitAirlines: 'TS' }).benefitAirlines).toEqual(['AC']);
   });
@@ -39,11 +40,15 @@ describe('sanitizePrefs', () => {
   it('turns Air Transat on by default only when it is among the benefit airlines, and an explicit choice wins', () => {
     const svc = setup(new MemoryStorage());
     expect(svc.transatOn()).toBe(false);
-    svc.update({ benefitAirlines: ['AC', 'TS'] });
+    svc.update({ benefitAirlines: ['TS'] });
     expect(svc.transatOn()).toBe(true);
     svc.update({ showTransat: false });
     expect(svc.transatOn()).toBe(false);
     svc.update({ benefitAirlines: ['AC'], showTransat: true });
+    expect(svc.transatOn()).toBe(true);
+    svc.update({ showTransat: null });   // "Use my discount setting": back to following the discount airline
+    expect(svc.transatOn()).toBe(false);
+    svc.update({ benefitAirlines: ['TS'] });
     expect(svc.transatOn()).toBe(true);
   });
 

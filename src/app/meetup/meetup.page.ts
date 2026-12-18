@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet, PlatformLocation } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HomeButtonComponent } from '../components/shared/home-button.component';
@@ -12,20 +12,30 @@ import { TRANSAT_FETCH } from '../planner/transat.service';
 import { TRANSAT_HOST, TRANSAT_SITE, decodeTransat, type TransatRow } from '../planner/transat';
 import { tt } from '../planner/transat-text';
 import { AppStateService } from '../state/app-state.service';
-import { BENEFIT_AIRLINES, PrefsService } from '../state/prefs.service';
+import { PrefsService } from '../state/prefs.service';
 import { TripsService } from '../trips/trips.service';
 import { dayLabel } from '../ui/format';
 import { QrLinkComponent } from '../ui/qr-link.component';
 import { tripPath } from '../ui/links';
 import { airportName, isHub } from '../utils/airports';
 import { addDays, formatClock, formatKey, isDateKey } from '../utils/time';
-import { MAX_NIGHTS, MAX_WINDOW_DAYS, computeMeetup, reachSet, sanitizeSide, type MeetDest, type MeetPart, type MeetResult, type MeetSide, type MeetTrip, type MeetWindow } from './meetup';
+import { CARRIERS, MAX_NIGHTS, MAX_WINDOW_DAYS, computeMeetup, reachSet, sanitizeSide, type Carrier, type MeetDest, type MeetPart, type MeetResult, type MeetSide, type MeetTrip, type MeetWindow } from './meetup';
 import { buildMeetLink, looksLikeMeetLink, parseMeetFragment, type MeetPayload } from './meetup-link';
 import { mt } from './meetup-text';
 
 type Phase = 'form' | 'invite' | 'results';
 const STORE_KEY = 'ac.meetup.mine.v1';
 const HOME_HHMM = '22:00';
+
+/** The invite link and the two sides survive a reload in this tab only (sessionStorage), never across sessions. */
+const INVITE_KEY = 'ac.meetup.invite.v1';
+const SIDES_KEY = 'ac.meetup.sides.v1';
+function readSession<T>(key: string): T | null {
+  try { return JSON.parse(globalThis.sessionStorage?.getItem(key) ?? 'null') as T | null; } catch { return null; }
+}
+function writeSession(key: string, v: unknown): void {
+  try { if (v === null) globalThis.sessionStorage?.removeItem(key); else globalThis.sessionStorage?.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable: fine */ }
+}
 
 let tsCache: Promise<readonly TransatRow[]> | null = null;
 
@@ -57,7 +67,8 @@ function writeStored(s: MeetSide): void {
       </div>
 
       @if (detail(); as d) {
-        <h1 class="ttl" data-meet-title>{{ mt('meetup.detailTitle', { place: place(d.dest) }) }} <span class="code tn">{{ d.dest }}</span></h1>
+        <h1 class="ttl" tabindex="-1" data-meet-title>{{ detailTitle(d) }} @if (place(d.dest) !== d.dest) { <span class="code tn">{{ d.dest }}</span> }</h1>
+        @if (hostLabel(d); as hl) { <p class="ui-sub" data-meet-host>{{ hl }}</p> }
         <p class="ui-sub">{{ mt('meetup.options', { n: d.count }) }}</p>
         @for (w of d.windows; track w.start + w.end; let i = $index) {
           <section class="ui-card win" [attr.aria-labelledby]="'w' + i" data-meet-window>
@@ -67,14 +78,18 @@ function writeStored(s: MeetSide): void {
                 <div class="col" [attr.data-col]="c.who">
                   <h3 class="who">{{ c.title }} <span class="tn">· {{ mt('meetup.from2', { home: c.home }) }}</span></h3>
                   <p class="ui-sub tn">{{ mt('meetup.there', { start: day(c.part.arrive), end: day(c.part.leave) }) }}</p>
-                  <p class="ui-label">{{ mt('meetup.going') }}</p>
-                  <ul class="trips">@for (o of c.part.out; track $index) { <li [attr.data-conf]="o.conf"><ng-container [ngTemplateOutlet]="tripT" [ngTemplateOutletContext]="{ $implicit: o }" /></li> }</ul>
-                  <p class="ui-label">{{ mt('meetup.returning') }}</p>
-                  <ul class="trips">@for (o of c.part.back; track $index) { <li [attr.data-conf]="o.conf"><ng-container [ngTemplateOutlet]="tripT" [ngTemplateOutletContext]="{ $implicit: o }" /></li> }</ul>
+                  @if (c.part.stays) {
+                    <p class="ui-label" data-meet-athome>{{ mt('meetup.athome') }}</p>
+                  } @else {
+                    <p class="ui-label">{{ mt('meetup.going') }}</p>
+                    <ul class="trips">@for (o of c.part.out; track $index) { <li [attr.data-conf]="o.conf"><ng-container [ngTemplateOutlet]="tripT" [ngTemplateOutletContext]="{ $implicit: o }" /></li> }</ul>
+                    <p class="ui-label">{{ mt('meetup.returning') }}</p>
+                    <ul class="trips">@for (o of c.part.back; track $index) { <li [attr.data-conf]="o.conf"><ng-container [ngTemplateOutlet]="tripT" [ngTemplateOutletContext]="{ $implicit: o }" /></li> }</ul>
+                  }
                 </div>
               }
             </div>
-            @if (canAdd(d.dest)) {
+            @if (canAdd(w)) {
               <button type="button" class="ui-btn ui-btn--dark add" (click)="addToTrips(d, w)" data-add-trip
                       [attr.aria-label]="mt('meetup.addTripAria', { range: range(w), place: place(d.dest) })">{{ mt('meetup.addTrip') }}</button>
               <p class="ui-sub small">{{ mt('meetup.addedNote') }}</p>
@@ -82,11 +97,11 @@ function writeStored(s: MeetSide): void {
           </section>
         }
       } @else {
-        <h1 class="ttl" data-meet-title>{{ mt('meetup.title') }}</h1>
+        <h1 class="ttl" tabindex="-1" data-meet-title>{{ mt('meetup.title') }}</h1>
         @if (phase() === 'form') {
           <p class="ui-sub">{{ mt('meetup.sub') }}</p>
           <p class="ui-sub small">{{ mt('meetup.how') }}</p>
-          @if (bad()) { <p class="err" role="alert" data-meet-bad>{{ mt('meetup.badLink') }}</p> }
+          @if (bad(); as b) { <p class="err" role="alert" data-meet-bad>{{ b === 'old' ? mt('meetup.badLinkOld') : mt('meetup.badLink') }}</p> }
           @if (incoming(); as inc) {
             <section class="ui-card inv" data-meet-invited>
               <h2 class="ui-h3">{{ mt('meetup.invited') }}</h2>
@@ -104,9 +119,9 @@ function writeStored(s: MeetSide): void {
             </label>
             <fieldset class="fld grp">
               <legend class="lbl">{{ mt('meetup.airlines') }}</legend>
-              @for (a of benefitList; track a) {
+              @for (a of carriers; track a) {
                 <label class="chk" [for]="'mu-al-' + a">
-                  <input type="checkbox" [id]="'mu-al-' + a" [checked]="mine().airlines.includes(a)" (change)="toggleAirline(a, $event)" [attr.data-airline]="a">
+                  <input type="radio" name="mu-carrier" [id]="'mu-al-' + a" [value]="a" [checked]="mine().carrier === a" (change)="setCarrier(a)" [attr.data-airline]="a">
                   <span>{{ carrierName(a) }}</span>
                 </label>
               }
@@ -131,7 +146,8 @@ function writeStored(s: MeetSide): void {
                 <option value="0" [selected]="mine().maxStops === 0">{{ mt('meetup.stops0') }}</option>
                 <option value="1" [selected]="mine().maxStops === 1">{{ mt('meetup.stops1') }}</option>
               </select></label>
-            <button type="submit" class="ui-btn ui-btn--dark" [disabled]="!!formError()" data-meet-submit>{{ incoming() ? mt('meetup.findMatches') : mt('meetup.makeInvite') }}</button>
+            @if (linkFailed()) { <p class="err" role="alert" data-meet-link-error>{{ mt('meetup.linkError') }}</p> }
+            <button type="submit" class="ui-btn ui-btn--dark" [disabled]="!!formError() || working()" data-meet-submit>{{ incoming() ? mt('meetup.findMatches') : mt('meetup.makeInvite') }}</button>
           </form>
         }
 
@@ -155,7 +171,7 @@ function writeStored(s: MeetSide): void {
             @if (replyBad()) { <p class="err" role="alert">{{ mt('meetup.badReply') }}</p> }
             <div class="acts"><button type="button" class="ui-btn ui-btn--dark" [disabled]="!reply()" (click)="useReply()" data-meet-use-reply>{{ mt('meetup.showMatches') }}</button></div>
           </section>
-          <button type="button" class="ui-btn ui-btn--ghost" (click)="phase.set('form')" data-meet-edit>{{ mt('meetup.editMine') }}</button>
+          <button type="button" class="ui-btn ui-btn--ghost" (click)="editMine()" data-meet-edit>{{ mt('meetup.editMine') }}</button>
         }
 
         @if (phase() === 'results') {
@@ -175,8 +191,8 @@ function writeStored(s: MeetSide): void {
               <app-qr-link [url]="link()" [note]="mt('meetup.qrNote')" />
             </section>
           }
-          <h2 class="ui-h2 res-h">{{ mt('meetup.resultsTitle') }}</h2>
-          <p class="ui-visually-hidden" role="status" aria-live="polite">{{ working() ? mt('meetup.working') : '' }}</p>
+          <h2 class="ui-h2 res-h" tabindex="-1" data-meet-results-h>{{ mt('meetup.resultsTitle') }}</h2>
+          <p class="ui-visually-hidden" role="status" aria-live="polite" data-meet-live>{{ announce() }}</p>
           @if (working()) { <p class="ui-sub" data-meet-working>{{ mt('meetup.working') }}</p> }
           @if (result(); as r) {
             @if (r.dests.length) {
@@ -185,7 +201,8 @@ function writeStored(s: MeetSide): void {
                 @for (d of r.dests; track d.dest) {
                   <li>
                     <button type="button" class="card" (click)="openDest(d.dest)" [attr.aria-label]="mt('meetup.open', { place: place(d.dest) })" data-meet-card [attr.data-dest]="d.dest">
-                      <span class="c-t"><b>{{ place(d.dest) }}</b> <span class="code tn">{{ d.dest }}</span></span>
+                      <span class="c-t"><b>{{ place(d.dest) }}</b>@if (place(d.dest) !== d.dest) { <span class="code tn">{{ d.dest }}</span> }</span>
+                      @if (hostLabel(d); as hl) { <span class="c-s" data-meet-host>{{ hl }}</span> }
                       <span class="c-s tn">{{ mt('meetup.nights', { n: d.nights }) }} · {{ range(d.windows[0]) }}</span>
                       <span class="tags">
                         @if (d.conf === 'day') { <span class="ui-tag ui-tag--amber">{{ mt('meetup.tag.day') }}</span> }
@@ -198,9 +215,9 @@ function writeStored(s: MeetSide): void {
                 }
               </ul>
             } @else if (!working()) {
-              <p class="ui-sub" data-meet-none>{{ mt('meetup.none') }}</p>
+              <p class="ui-sub" [attr.data-meet-none]="r.why ?? 'none'" [attr.role]="r.why ? 'alert' : null">{{ whyText(r) }}</p>
             }
-            @if (r.truncated) { <p class="hint" role="note">{{ mt('meetup.truncated') }}</p> }
+            @if (r.truncated) { <p class="hint" role="note" data-meet-truncated>{{ mt('meetup.truncated', { scanned: r.scanned, total: r.candidates }) }}</p> }
             @if (r.hasUntimed) { <p class="hint" role="note" data-meet-untimed>{{ mt('meetup.untimed') }}</p> }
             @if (r.usesTs) {
               <p class="hint" role="note" data-meet-ts>{{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="tsSite" target="_blank" rel="noopener noreferrer">{{ tsHost }}</a></p>
@@ -273,11 +290,15 @@ export class MeetupPage {
   private readonly router = inject(Router);
   private readonly win = inject(DOCUMENT).defaultView;
   private readonly fetcher = inject(TRANSAT_FETCH);
+  private readonly host = inject(ElementRef<HTMLElement>).nativeElement as HTMLElement;
+  private readonly injector = inject(Injector);
+  /** Bumped by every search; a result from an older one is dropped. */
+  private generation = 0;
 
   /** ?to=<code>: the destination whose details are open. */
   readonly to = input<string | undefined>(undefined);
 
-  protected readonly benefitList = BENEFIT_AIRLINES;
+  protected readonly carriers = CARRIERS;
   protected readonly maxNightsCap = MAX_NIGHTS;
   protected readonly maxDays = MAX_WINDOW_DAYS;
   protected readonly tsSite = TRANSAT_SITE;
@@ -289,7 +310,8 @@ export class MeetupPage {
   protected readonly today = this.state.todayKey;
   protected readonly phase = signal<Phase>('form');
   protected readonly incoming = signal<MeetPayload | null>(null);
-  protected readonly bad = signal(false);
+  protected readonly bad = signal<'bad' | 'old' | null>(null);
+  protected readonly linkFailed = signal(false);
   protected readonly link = signal('');
   protected readonly result = signal<MeetResult | null>(null);
   protected readonly working = signal(false);
@@ -312,27 +334,52 @@ export class MeetupPage {
   });
   protected readonly datesError = computed(() => this.mine().to < this.mine().from);
   protected readonly windowCut = computed(() => !this.datesError() && addDays(this.mine().from, MAX_WINDOW_DAYS - 1) < this.mine().to);
-  protected readonly formError = computed(() => this.homeError() || this.datesError() || !this.mine().airlines.length);
+  protected readonly formError = computed(() => this.homeError() || this.datesError());
 
   constructor() {
     // Read the fragment now: the app rewrites the URL (and may drop it) on its first navigation.
     const frag = inject(ActivatedRoute).snapshot.fragment ?? inject(PlatformLocation).hash.replace(/^#/, '');
     if (frag) void this.open(frag);
+    else this.restore();
+    // Focus moves to the new phase's heading, so a screen reader hears where it landed (not on the first load).
+    let first = true;
+    effect(() => {
+      this.phase(); this.detail();
+      if (first) { first = false; return; }
+      untracked(() => afterNextRender(() => (this.host.querySelector('[data-meet-results-h], [data-meet-title]') as HTMLElement | null)?.focus({ preventScroll: false }), { injector: this.injector }));
+    });
+  }
+
+  /** After a reload without a fragment: the invite link made in this tab, or the last results when a destination is open. */
+  private restore(): void {
+    const inv = readSession<{ link: string }>(INVITE_KEY);
+    if (inv && typeof inv.link === 'string' && looksLikeMeetLink(inv.link)) {
+      this.me.set('a');
+      this.link.set(inv.link);
+      this.phase.set('invite');
+      return;
+    }
+    const saved = readSession<{ a: unknown; b: unknown; me: unknown }>(SIDES_KEY);
+    const a = sanitizeSide(saved?.a), b = sanitizeSide(saved?.b);
+    if (this.to() && a && b) {
+      this.me.set(saved?.me === 'b' ? 'b' : 'a');
+      void this.show(a, b);
+    }
   }
 
   private initialSide(): MeetSide {
     const stored = sanitizeSide(readStored());
     const today = this.state.todayKey();
-    const airlines = this.prefs.prefs().benefitAirlines.length ? [...this.prefs.prefs().benefitAirlines] : ['AC'];
-    const base: MeetSide = { home: this.state.hub(), airlines, from: addDays(today, 7), to: addDays(today, 28), minNights: 2, maxNights: 7, maxStops: 1 };
+    const carrier: Carrier = this.prefs.prefs().benefitAirlines[0] === 'TS' ? 'TS' : 'AC';
+    const base: MeetSide = { home: this.state.hub(), carrier, from: addDays(today, 7), to: addDays(today, 28), minNights: 2, maxNights: 7, maxStops: 1 };
     if (!stored) return base;
     // The remembered airports, nights and connections; dates only while they are still ahead.
-    return { ...stored, airlines: base.airlines, from: stored.from >= today ? stored.from : base.from, to: stored.to >= today && stored.to >= (stored.from >= today ? stored.from : base.from) ? stored.to : base.to };
+    return { ...stored, carrier: base.carrier, from: stored.from >= today ? stored.from : base.from, to: stored.to >= today && stored.to >= (stored.from >= today ? stored.from : base.from) ? stored.to : base.to };
   }
 
   private async open(fragment: string): Promise<void> {
     const p = await parseMeetFragment(fragment);
-    if (!p) { this.bad.set(true); return; }
+    if (!p || p.kind === 'old') { this.bad.set(p ? 'old' : 'bad'); return; }
     if (p.kind === 'reply' && p.b) {
       this.me.set('a');
       await this.show(p.a, p.b);
@@ -351,13 +398,10 @@ export class MeetupPage {
   protected readonly homeNoFlights = signal(false);
   private hasFlightsFrom(code: string): boolean {
     // Air Canada flies from every airport in the schedules; Air Transat rows only load on demand, so a TS-only home is not flagged.
-    return reachSet({ ...this.mine(), home: code, airlines: ['AC'], maxStops: 0 }, [], 'to').size > 0 || this.mine().airlines.includes('TS');
+    return reachSet({ ...this.mine(), home: code, carrier: 'AC', maxStops: 0 }, [], 'to').size > 0 || this.mine().carrier === 'TS';
   }
-  protected toggleAirline(a: string, e: Event): void {
-    const on = (e.target as HTMLInputElement).checked;
-    const next = BENEFIT_AIRLINES.filter(x => (x === a ? on : this.mine().airlines.includes(x)));
-    if (!next.length) { (e.target as HTMLInputElement).checked = true; return; }
-    this.mine.update(m => ({ ...m, airlines: [...next] }));
+  protected setCarrier(c: Carrier): void {
+    this.mine.update(m => ({ ...m, carrier: c }));
   }
   protected setDate(k: 'from' | 'to', e: Event): void {
     const v = (e.target as HTMLInputElement).value;
@@ -381,19 +425,29 @@ export class MeetupPage {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.working()) return;
     const side = sanitizeSide(this.mine());
     if (!side || this.formError()) return;
     writeStored(side);
     this.mine.set(side);
+    this.linkFailed.set(false);
     const inc = this.incoming();
-    if (inc) {
-      this.me.set('b');
-      await this.show(inc.a, side);
-      this.link.set(await buildMeetLink(this.origin(), { kind: 'reply', a: inc.a, b: side }));
-    } else {
-      this.me.set('a');
-      this.link.set(await buildMeetLink(this.origin(), { kind: 'invite', a: side }));
-      this.phase.set('invite');
+    try {
+      if (inc) {
+        this.me.set('b');
+        const link = await buildMeetLink(this.origin(), { kind: 'reply', a: inc.a, b: side });
+        this.link.set(link);
+        await this.show(inc.a, side);
+      } else {
+        this.me.set('a');
+        const link = await buildMeetLink(this.origin(), { kind: 'invite', a: side });
+        this.link.set(link);
+        writeSession(INVITE_KEY, { link });
+        this.phase.set('invite');
+      }
+    } catch {
+      // crypto.subtle is missing on an insecure origin: say so rather than do nothing.
+      this.linkFailed.set(true);
     }
   }
 
@@ -403,6 +457,7 @@ export class MeetupPage {
     if (!p || p.kind !== 'reply' || !p.b) { this.replyBad.set(true); return; }
     this.me.set('a');
     this.link.set('');
+    writeSession(INVITE_KEY, null);
     await this.show(p.a, p.b);
   }
 
@@ -412,29 +467,45 @@ export class MeetupPage {
 
   // ── Results ───────────────────────────────────────────────────────────────
 
-  private async rows(a: MeetSide, b: MeetSide): Promise<readonly TransatRow[]> {
-    if (!a.airlines.includes('TS') && !b.airlines.includes('TS')) return [];
-    tsCache ??= this.fetcher().then(raw => decodeTransat(raw)?.rows ?? []).catch(() => { tsCache = null; return [] as readonly TransatRow[]; });
-    return tsCache;
+  private async rows(a: MeetSide, b: MeetSide): Promise<{ rows: readonly TransatRow[]; failed: boolean }> {
+    if (a.carrier !== 'TS' && b.carrier !== 'TS') return { rows: [], failed: false };
+    tsCache ??= this.fetcher().then(raw => {
+      const f = decodeTransat(raw);
+      if (!f) throw new Error('bad transat.json');
+      return f.rows;
+    });
+    try {
+      return { rows: await tsCache, failed: false };
+    } catch {
+      tsCache = null;
+      return { rows: [], failed: true };
+    }
   }
 
   private async show(a: MeetSide, b: MeetSide): Promise<void> {
+    const gen = ++this.generation;
     this.sides.set({ a, b });
+    writeSession(SIDES_KEY, { a, b, me: this.me() });
     this.result.set(null);
     this.phase.set('results');
     this.working.set(true);
     try {
-      const ts = await this.rows(a, b);
-      this.result.set(await computeMeetup(a, b, { today: this.state.todayKey(), ts, connect: this.state.connect() }));
+      const { rows, failed } = await this.rows(a, b);
+      const res = await computeMeetup(a, b, { today: this.state.todayKey(), ts: rows, tsFailed: failed, connect: this.state.connect() });
+      if (gen === this.generation) this.result.set(res);   // an older search that finishes last must not overwrite a newer one
     } finally {
-      this.working.set(false);
+      if (gen === this.generation) this.working.set(false);
     }
   }
 
   protected editMine(): void {
+    this.generation++;
+    this.working.set(false);
     this.phase.set('form');
     this.result.set(null);
     this.link.set('');
+    writeSession(INVITE_KEY, null);
+    writeSession(SIDES_KEY, null);
   }
 
   protected openDest(code: string): void {
@@ -460,8 +531,8 @@ export class MeetupPage {
 
   // ── Trips ─────────────────────────────────────────────────────────────────
 
-  protected canAdd(_code: string): boolean {
-    return !this.trips.readOnly();
+  protected canAdd(w: MeetWindow): boolean {
+    return !this.trips.readOnly() && !(this.me() === 'a' ? w.a : w.b).stays;
   }
 
   protected addToTrips(d: MeetDest, w: MeetWindow): void {
@@ -496,13 +567,35 @@ export class MeetupPage {
     return hhmm ? formatClock(hhmm, this.state.timeFormat()) : '';
   }
   protected range(w: MeetWindow): string {
-    return mt('meetup.range', { start: this.day(w.start), end: this.day(w.end) });
+    // Same year on both dates: say it once (at 375 px two full dates wrap).
+    const sameYear = w.start.slice(0, 4) === w.end.slice(0, 4);
+    const start = this.day(w.start);
+    const end = sameYear && w.start.slice(0, 4) !== this.today().slice(0, 4) ? formatKey(w.end, { weekday: 'short', month: 'short', day: 'numeric' }) : this.day(w.end);
+    return mt('meetup.range', { start, end });
   }
   protected carrierName(c: string): string {
     return c === 'TS' ? mt('meetup.carrier.TS') : mt('meetup.carrier.AC');
   }
   protected airlines(s: MeetSide): string {
-    return s.airlines.map(a => this.carrierName(a)).join(' + ');
+    return this.carrierName(s.carrier);
+  }
+  /** "Meet at {city}: only you fly / only they fly" for a meeting at someone's home airport; null otherwise. */
+  protected hostLabel(d: MeetDest): string | null {
+    if (!d.host) return null;
+    const iFly = d.host !== this.me();
+    return mt(iFly ? 'meetup.host.you' : 'meetup.host.them', { place: this.place(d.dest) });
+  }
+  protected detailTitle(d: MeetDest): string {
+    return this.hostLabel(d) ?? mt('meetup.detailTitle', { place: this.place(d.dest) });
+  }
+  protected whyText(r: MeetResult): string {
+    return r.why === 'pastWindow' ? mt('meetup.why.past') : r.why === 'outsideData' ? mt('meetup.why.outside') : r.why === 'tsUnavailable' ? mt('meetup.why.ts') : mt('meetup.none');
+  }
+  /** The polite live-region text: working, then what was found. */
+  protected announce(): string {
+    if (this.working()) return mt('meetup.working');
+    const r = this.result();
+    return r ? (r.dests.length ? mt('meetup.showing', { shown: r.dests.length, total: r.total }) : this.whyText(r)) : '';
   }
   protected sideText(s: MeetSide): string {
     return mt('meetup.side', { home: s.home, from: this.day(s.from), to: this.day(s.to) });

@@ -40,7 +40,7 @@ export interface Prefs {
   lastBackupAt: string | null;
   /** Show Air Transat flights: true / false when chosen in Settings, null = follow `benefitAirlines`. */
   showTransat: boolean | null;
-  /** "My travel benefits": airlines this traveller can use (IATA codes). */
+  /** "My discount": the one airline this traveller's benefit is on (a one-item list of an IATA code). */
   benefitAirlines: string[];
 }
 
@@ -95,10 +95,14 @@ export function currentDestinationCode(v: unknown): unknown {
   return typeof v === 'string' ? RENAMED_DEST_CODES[v] ?? v : v;
 }
 
-/** Known airlines only, de-duplicated, in BENEFIT_AIRLINES order; AC when nothing valid is given. */
+/**
+ * One discount airline (people have one, and Air Canada and Air Transat flights are never combined). Stored as a
+ * one-item list for backward compatibility: an old store holding both keeps Air Canada as the primary; anything
+ * unknown is Air Canada.
+ */
 function sanitizeBenefits(v: unknown): string[] {
-  const out = Array.isArray(v) ? BENEFIT_AIRLINES.filter(c => v.includes(c)) : [];
-  return out.length ? out : ['AC'];
+  const has = (c: string) => Array.isArray(v) && v.includes(c);
+  return has('AC') ? ['AC'] : has('TS') ? ['TS'] : ['AC'];
 }
 
 /** Coerce anything (parsed JSON, a patch) into valid Prefs; unknown or invalid fields take defaults. */
@@ -172,7 +176,7 @@ export class PrefsService {
   readonly timeFormat = computed(() => this.state().timeFormat);
   readonly listingHours = computed(() => this.state().listingHours);
   /** Air Transat flights are shown: the Settings toggle, else whether Air Transat is among the benefit airlines. */
-  readonly transatOn = computed(() => this.state().showTransat ?? this.state().benefitAirlines.includes('TS'));
+  readonly transatOn = computed(() => this.state().showTransat ?? this.state().benefitAirlines[0] === 'TS');
   readonly favourites = computed(() => this.state().favourites, {
     equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
   });

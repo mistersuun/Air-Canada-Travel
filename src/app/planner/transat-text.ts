@@ -12,11 +12,18 @@ export const TRANSAT_EN = {
   'planner.transat.sub': 'Weekdays and season as listed on public pages. Air Transat times are not published here unless shown.', // i18n-ignore
   'planner.transat.window': '{start} – {end}', // i18n-ignore
   'planner.transat.timesUnknown': 'Times not published', // i18n-ignore
+  'planner.transat.windowFrom': 'From {start} · season end not published', // i18n-ignore
+  'planner.transat.windowFromOnly': 'Season dates not published', // i18n-ignore
+  'planner.transat.windowUntil': 'Until {end} · start not published', // i18n-ignore
+  'planner.transat.timedPlus': '{flight} · {dep} → {arr} {plus} (local times)', // i18n-ignore
+  'planner.transat.timedLocal': '{flight} · {dep} → {arr} (local times)', // i18n-ignore
+  'planner.transat.also': 'Air Transat also flies this route', // i18n-ignore
+  'planner.transat.alsoAria': 'Air Transat also flies {route}: go to the Air Transat flights', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Checked {date}', // i18n-ignore
   'planner.transat.source': 'Source', // i18n-ignore
   'planner.transat.sourceAria': 'Source for {route}, opens in a new tab', // i18n-ignore
-  'planner.transat.stale': 'Checked over 6 months ago: confirm on airtransat.com', // i18n-ignore
+  'planner.transat.stale': 'Checked over 180 days ago, confirm on airtransat.com', // i18n-ignore
   'planner.transat.notAffiliated': 'Routes is not affiliated with Air Transat. Check airtransat.com before you travel.', // i18n-ignore
   'planner.transat.check': 'Check airtransat.com', // i18n-ignore
   'planner.transat.checkAria': 'Check this flight on airtransat.com, opens in a new tab', // i18n-ignore
@@ -25,8 +32,9 @@ export const TRANSAT_EN = {
   'planner.transat.credit': 'Air Transat: sources listed per route.', // i18n-ignore
   'settings.transat': 'Also show Air Transat flights', // i18n-ignore
   'settings.transatHint': 'Adds Air Transat routes and weekdays from public pages. Not affiliated with Air Transat; check airtransat.com before you travel.', // i18n-ignore
-  'settings.benefits': 'My travel benefits: airlines I can use', // i18n-ignore
-  'settings.benefitsHint': 'Air Transat here turns its flights on unless you choose otherwise above.', // i18n-ignore
+  'settings.benefits': 'My discount', // i18n-ignore
+  'settings.benefitsHint': 'One airline at a time: Air Canada and Air Transat flights are never combined in one trip. Air Transat here turns its flights on unless you choose otherwise above.', // i18n-ignore
+  'settings.transatFollow': 'Use my discount setting', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
 } as const;
@@ -39,6 +47,13 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'planner.transat.sub': 'Jours de la semaine et saison tels qu’affichés sur des pages publiques. Les heures d’Air Transat ne sont pas publiées ici, sauf si elles sont indiquées.', // i18n-ignore
   'planner.transat.window': '{start} – {end}', // i18n-ignore
   'planner.transat.timesUnknown': 'Heures non publiées', // i18n-ignore
+  'planner.transat.windowFrom': 'À partir du {start} · fin de saison non publiée', // i18n-ignore
+  'planner.transat.windowFromOnly': 'Dates de la saison non publiées', // i18n-ignore
+  'planner.transat.windowUntil': 'Jusqu’au {end} · début non publié', // i18n-ignore
+  'planner.transat.timedPlus': '{flight} · {dep} → {arr} {plus} (heures locales)', // i18n-ignore
+  'planner.transat.timedLocal': '{flight} · {dep} → {arr} (heures locales)', // i18n-ignore
+  'planner.transat.also': 'Air Transat dessert aussi cette route', // i18n-ignore
+  'planner.transat.alsoAria': 'Air Transat dessert aussi {route} : aller aux vols d’Air Transat', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Vérifié le {date}', // i18n-ignore
   'planner.transat.source': 'Source', // i18n-ignore
@@ -52,8 +67,9 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'planner.transat.credit': 'Air Transat : sources indiquées pour chaque route.', // i18n-ignore
   'settings.transat': 'Afficher aussi les vols d’Air Transat', // i18n-ignore
   'settings.transatHint': 'Ajoute les routes et les jours d’Air Transat tirés de pages publiques. Non affilié à Air Transat; vérifiez airtransat.com avant de voyager.', // i18n-ignore
-  'settings.benefits': 'Mes avantages voyage : transporteurs que je peux utiliser', // i18n-ignore
-  'settings.benefitsHint': 'Air Transat ici active ses vols, sauf choix contraire ci-dessus.', // i18n-ignore
+  'settings.benefits': 'Mon rabais', // i18n-ignore
+  'settings.benefitsHint': 'Un seul transporteur à la fois : les vols d’Air Canada et d’Air Transat ne sont jamais combinés dans un même voyage. Air Transat ici active ses vols, sauf choix contraire ci-dessus.', // i18n-ignore
+  'settings.transatFollow': 'Suivre mon réglage de rabais', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
 };
@@ -61,6 +77,6 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
 /** The Air Transat message `key` in the active language. */
 export function tt(key: TransatKey, params?: MsgParams): string {
   const l = locale();
-  const msg = (l === 'fr' ? TRANSAT_FR : TRANSAT_EN)[key];
+  const msg = (l === 'fr' ? TRANSAT_FR : TRANSAT_EN)[key];
   return formatMessage(msg, params, INTL_TAG[l]);
 }

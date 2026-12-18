@@ -40,7 +40,7 @@ export function hasCompression(): boolean {
 }
 
 /** Runs bytes through a (de)compression stream and collects the output. */
-export async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+export async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream, max = MAX_JSON): Promise<Uint8Array> {
   const writer = stream.writable.getWriter();
   // Not awaited before reading: the readable side must drain for the write to finish.
   const written = writer.write(new Uint8Array(bytes)).then(() => writer.close());
@@ -53,7 +53,7 @@ export async function pipe(bytes: Uint8Array, stream: CompressionStream | Decomp
     if (done) break;
     chunks.push(value);
     total += value.length;
-    if (total > MAX_JSON) {
+    if (total > max) {
       await reader.cancel().catch(() => undefined);
       throw new Error('too large');
     }

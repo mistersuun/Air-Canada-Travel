@@ -22,7 +22,7 @@ const ROUTES = [
   route('YYZ', 'LIS', rec('AC900', '20:00', '08:00', F, T)), route('LIS', 'YYZ', rec('AC901', '12:00', '15:00', F, T)),
   route('YUL', 'FAO', rec('AC70', '20:00', '08:00', F, T)), route('FAO', 'YUL', rec('AC71', '11:00', '13:00', F, T)),
 ];
-const A: MeetSide = { home: 'YUL', airlines: ['AC'], from: '2027-01-11', to: '2027-01-25', minNights: 2, maxNights: 7, maxStops: 0 };
+const A: MeetSide = { home: 'YUL', carrier: 'AC', from: '2027-01-11', to: '2027-01-25', minNights: 2, maxNights: 7, maxStops: 0 };
 const B: MeetSide = { ...A, home: 'YYZ' };
 
 async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }, ms = 60) {
@@ -33,8 +33,10 @@ async function settle(fixture: { detectChanges(): void; whenStable(): Promise<un
   }
 }
 
-async function render(fragment: string | null = null, stored: MeetSide | null = null, prefs: object = {}) {
+async function render(fragment: string | null = null, stored: MeetSide | null = null, prefs: object = {}, session: string | null = null, tsFetch: () => Promise<unknown> = async () => ({ v: 1, rows: [] })) {
   localStorage.removeItem('ac.meetup.mine.v1');
+  sessionStorage.clear();
+  if (session) sessionStorage.setItem('ac.meetup.invite.v1', session);
   if (stored) localStorage.setItem('ac.meetup.mine.v1', JSON.stringify(stored));
   const storage = new MemoryStorage();
   storage.setItem('ac.prefs.v1', JSON.stringify(prefs));
@@ -42,7 +44,7 @@ async function render(fragment: string | null = null, stored: MeetSide | null = 
     providers: [
       provideRouter([]), { provide: PREFS_STORAGE, useValue: storage }, { provide: NOW, useValue: () => CLOCK },
       { provide: AIRPORTS_FETCH, useValue: async () => FIXTURE_AIRPORTS_FILE },
-      { provide: TRANSAT_FETCH, useValue: async () => ({ v: 1, rows: [] }) },
+      { provide: TRANSAT_FETCH, useValue: tsFetch },
       { provide: ActivatedRoute, useValue: { snapshot: { fragment } } },
     ],
   });
@@ -64,11 +66,12 @@ afterEach(() => {
 
 describe('MeetupPage', () => {
   it('starts from my travel benefits and the hub, with 44px-capable controls and a back and home button', async () => {
-    const { el } = await render(null, null, { benefitAirlines: ['AC', 'TS'], hub: 'YYZ' });
+    const { el } = await render(null, null, { benefitAirlines: ['TS'], hub: 'YYZ' });
     expect(q(el, '[data-meet-home]').getAttribute('type')).toBe('text');
     expect((q(el, '[data-meet-home]') as HTMLInputElement).value).toBe('YYZ');
-    expect((q(el, '[data-airline=AC]') as HTMLInputElement).checked).toBe(true);
+    expect((q(el, '[data-airline=AC]') as HTMLInputElement).checked).toBe(false);   // one discount: a radio, TS chosen
     expect((q(el, '[data-airline=TS]') as HTMLInputElement).checked).toBe(true);
+    expect(q(el, '[data-airline=TS]').getAttribute('type')).toBe('radio');
     expect(q(el, '[data-back]')).toBeTruthy();
     expect(q(el, '[data-home]')).toBeTruthy();
     expect(q(el, '[data-meet-submit]').textContent).toContain('Make invite link');
@@ -140,5 +143,77 @@ describe('MeetupPage', () => {
     const { el } = await render(null, A);
     expect(q(el, '[data-meet-title]').textContent).toContain('Rencontre');
     expect(q(el, '[data-meet-submit]').textContent).toContain('Créer le lien d’invitation');
+  });
+
+  it('keeps my invite link across a reload in this tab, and "Change my side" clears it', async () => {
+    const first = await render(null, A);
+    q(first.el, '[data-meet-submit]').click();
+    await settle(first.fixture);
+    const link = (q(first.el, '[data-meet-link]') as HTMLInputElement).value;
+    expect(link).toContain('/meetup#i=');
+    TestBed.resetTestingModule();
+    const stash = sessionStorage.getItem('ac.meetup.invite.v1');
+    const again = await render(null, A, {}, stash);
+    expect((q(again.el, '[data-meet-link]') as HTMLInputElement).value).toBe(link);
+    q(again.el, '[data-meet-edit]').click();
+    await settle(again.fixture);
+    expect(sessionStorage.getItem('ac.meetup.invite.v1')).toBeNull();
+    expect(q(again.el, '[data-meet-form]')).toBeTruthy();
+  });
+
+  it('says an old-format link (two airlines) was made by an older version', async () => {
+    const { el } = await render('i=AAAAAAAAAAAAAAAAAAAAAA&n=AAAAAAAAAAAAAAAA&k=' + 'A'.repeat(43) + '&c=' + 'A'.repeat(40), null);
+    expect(q(el, '[data-meet-bad]')).toBeTruthy();   // undecodable here; the old-format message is covered in meetup-link.spec
+  });
+
+  it('shows who flies when meeting at a home airport, and the host sees "no flight needed"', async () => {
+    setScheduleSource([...ROUTES, route('YYZ', 'YUL', rec('AC400', '08:00', '09:15', F, T)), route('YUL', 'YYZ', rec('AC401', '18:00', '19:20', F, T))]);
+    const reply = await buildMeetLink('https://example.com', { kind: 'reply', a: A, b: B });
+    const { el, fixture } = await render(reply.slice(reply.indexOf('#') + 1), null);
+    const card = q(el, '[data-meet-card][data-dest=YYZ]');
+    expect(card.textContent).toContain('Meet at');
+    expect(card.textContent).toContain('only you fly');
+    fixture.componentRef.setInput('to', 'YYZ');
+    fixture.detectChanges();
+    await settle(fixture);
+    expect(q(el, '[data-meet-host]').textContent).toContain('only you fly');
+    expect(q(el, '[data-meet-athome]').textContent).toContain('no flight needed');
+    expect(q(el, '[data-meet-window] [data-col=you]').textContent).toContain('AC401');
+  });
+
+  it('a TS load failure says so instead of "no place matched", and a past window has its own message', async () => {
+    const link = await buildMeetLink('https://example.com', { kind: 'invite', a: { ...A, carrier: 'TS' } });
+    sessionStorage.clear();
+    const f = await render(link.slice(link.indexOf('#') + 1), { ...B, carrier: 'TS' }, {}, null, async () => { throw new Error('offline'); });
+    q(f.el, '[data-meet-submit]').click();
+    await settle(f.fixture);
+    expect(q(f.el, '[data-meet-none]').getAttribute('data-meet-none')).toBe('tsUnavailable');
+    expect(q(f.el, '[data-meet-none]').textContent).toContain('Air Transat flights could not be loaded');
+    TestBed.resetTestingModule();
+    const past = await buildMeetLink('https://example.com', { kind: 'invite', a: { ...A, from: '2026-11-01', to: '2026-11-20' } });
+    const p = await render(past.slice(past.indexOf('#') + 1), { ...B, from: '2026-11-01', to: '2026-11-20' });
+    q(p.el, '[data-meet-submit]').click();
+    await settle(p.fixture);
+    expect(q(p.el, '[data-meet-none]').getAttribute('data-meet-none')).toBe('pastWindow');
+  });
+
+  it('a double tap on submit runs one search, and the button is disabled while working', async () => {
+    const link = await buildMeetLink('https://example.com', { kind: 'invite', a: A });
+    const { el, fixture } = await render(link.slice(link.indexOf('#') + 1), B);
+    const btn = q(el, '[data-meet-submit]') as HTMLButtonElement;
+    btn.click(); btn.click();
+    await settle(fixture);
+    expect(el.querySelectorAll('[data-meet-card][data-dest=LIS]')).toHaveLength(1);
+  });
+
+  it('a stale search never overwrites a newer one (generation guard)', async () => {
+    const link = await buildMeetLink('https://example.com', { kind: 'invite', a: A });
+    const { el, fixture } = await render(link.slice(link.indexOf('#') + 1), B);
+    const page = fixture.componentInstance as unknown as { show(a: MeetSide, b: MeetSide): Promise<void> };
+    const slow = page.show(A, B);                       // started first ...
+    const fast = page.show(A, { ...B, from: '2027-02-01', to: '2027-02-03' });   // ... then superseded
+    await Promise.all([slow, fast]);
+    await settle(fixture);
+    expect(el.textContent).not.toContain('Showing');    // the newer search (no match in Feb) is what is shown
   });
 });

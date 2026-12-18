@@ -286,3 +286,64 @@ def test_sources_carry_licence_links_and_odbl_notice():
     p = be.SOURCES["paris"]
     assert p["licenseUrl"] == "https://opendatacommons.org/licenses/odbl/1-0/"
     assert "Ville de Paris" in p["attribution"] and "ODbL" in p["attribution"] and "same licence" in p["attribution"]
+
+
+# ── always-keep allow-list ───────────────────────────────────────────────────
+
+KEEP = {"Q957459": "Ultra", "Q1547650": "Werchter"}
+
+
+def test_always_keep_list_is_short_documented_and_excludes_known_ended():
+    assert 0 < len(be.ALWAYS_KEEP) <= 30
+    assert all(__import__("re").fullmatch(r"Q\d+", k) and v for k, v in be.ALWAYS_KEEP.items())
+    for ended in ("Q3789908", "Q153998", "Q5511683", "Q17090248"):   # Apple Music Fest, Love Parade, 1848 one-off, TomorrowWorld
+        assert ended not in be.ALWAYS_KEEP
+    assert "wd:Q957459" in be.always_keep_query(["Q957459"])
+
+
+def test_parse_always_keep_skips_unlisted_and_ended_festivals():
+    rows = [row("Q957459", "Ultra Music Festival", coord="Point(-80.19 25.77)"),
+            row("Q1547650", "Rock Werchter", coord="Point(4.69 50.98)", ended="2019-07-07T00:00:00Z"),   # ended in the past
+            row("Q99", "Not listed")]
+    out = be.parse_always_keep(rows, TODAY, KEEP)
+    assert [o["id"] for o in out] == ["Q957459"] and out[0]["_keep"] and out[0]["_ev"]
+    future = be.parse_always_keep([row("Q957459", "Ultra", coord="Point(-80.19 25.77)", ended="2030-01-01T00:00:00Z")], TODAY, KEEP)
+    assert len(future) == 1   # an end date still in the future is not "ended"
+
+
+def test_merge_always_keep_respects_radius_and_duplicates():
+    near = {"id": "Q1", "lat": 25.77, "lng": -80.19, "_sl": 5, "_keep": True}
+    far = {"id": "Q2", "lat": 50.98, "lng": 4.69, "_sl": 5, "_keep": True}
+    base = [{"id": "Q1", "lat": 25.77, "lng": -80.19, "_sl": 9}]
+    assert [x["id"] for x in be.merge_always_keep(base, [near, far], 25.8, -80.29)] == ["Q1"]   # already present, far one outside 30 km
+    assert [x["id"] for x in be.merge_always_keep([], [near, far], 25.8, -80.29)] == ["Q1"]
+    assert [x["id"] for x in be.merge_always_keep([], [near, far], 50.85, 4.35)] == ["Q2"]       # Werchter is within 30 km of Brussels
+
+
+def test_always_keep_festival_survives_the_cap_but_still_counts_against_it():
+    many = {"results": {"bindings": [row(f"Q{i}", f"F{i}", sl=str(100 - i)) for i in range(1, 30)]}}
+    keep = be.parse_always_keep([row("Q957459", "Ultra", sl="2", coord="Point(-73.5 45.5)")], TODAY, KEEP)
+
+    def get(u):
+        return json.dumps(many if "SERVICE wikibase:around" in __import__("urllib.parse").parse.unquote_plus(u) else {"results": {"bindings": []}})
+
+    out = be.fetch_recurring(get, 45.5, -73.5, TODAY, keep)
+    assert len(out) == be.MAX_RECURRING and "Q957459" in [o["id"] for o in out]
+    assert all(not k.startswith("_") for o in out for k in o)
+    assert [o["id"] for o in be.fetch_recurring(get, 45.5, -73.5, TODAY)].count("Q957459") == 0   # without the list it is not there
+
+
+def test_fetch_always_keep_failures_and_main_flow():
+    assert be.fetch_always_keep(lambda u: None, TODAY) is None
+    assert be.fetch_always_keep(lambda u: "nope", TODAY) is None
+    assert be.fetch_always_keep(lambda u: "{}", TODAY, {}) == []
+    raw = json.dumps({"results": {"bindings": [row("Q957459", "Ultra", coord="Point(-80.19 25.77)")]}})
+    assert [o["id"] for o in be.fetch_always_keep(lambda u: raw, TODAY)] == ["Q957459"]
+
+
+def test_merge_always_keep_flags_an_item_the_query_already_returned():
+    items = [{"id": f"Q{i}", "lat": 1.0, "lng": 1.0, "_sl": 50 - i, "_ev": True} for i in range(2, 30)]
+    items.append({"id": "Q1", "lat": 1.0, "lng": 1.0, "_sl": 2, "_ev": False})   # returned, but would lose the cap
+    keep = [{"id": "Q1", "lat": 1.0, "lng": 1.0, "_sl": 2, "_keep": True, "_ev": True}]
+    out = be.pick_recurring(be.merge_always_keep(items, keep, 1.0, 1.0))
+    assert len(out) == be.MAX_RECURRING and "Q1" in [x["id"] for x in out]

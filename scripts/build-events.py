@@ -14,6 +14,12 @@ Wikidata class, items that are editions of a series (P179) too, and names with a
 dropped (a one-off or a single edition is not an annual festival). Items with evidence of recurrence (a frequency,
 a day in the year, dated editions) are kept first when more than 15 qualify.
 
+ALWAYS_KEEP is a short, explicit allow-list of Wikidata ids of well-known festivals that are still held every
+year but whose Wikidata item looks like a one-off to the structural filters (a "point in time" or an end date
+on the item). They skip those filters only: they still need a coordinate within 30 km of the destination, still
+count against the 15-per-destination cap, and are dropped when Wikidata says the festival was dissolved or ended
+(P576 / P582 on or before today). Each entry cites its evidence; add one only after checking it is recurring.
+
 Dated events: Paris only (CDG, ORY), from "Que faire à Paris" open data (ODbL), the next ~6 months, at most
 25. Facts only: name, start, end, venue, link to paris.fr. Price fields are dropped; contests ("win tickets"),
 workshops, classes, talks and children's activities are left out; the same title on the same day or at the
@@ -35,6 +41,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import pathlib
 import re
 import sys
@@ -71,6 +78,22 @@ PROMO_TITLE = re.compile(r"^(remportez|gagnez|tentez|jeu[- ]concours|concours|in
 PARIS_DROP_TAGS = {"atelier", "ateliers", "stage", "stages", "cours", "conférence", "conference", "conférences", "ecrans", "écrans",
                    "balade urbaine", "visite guidée", "formation"}
 PARIS_KEEP_TAGS = {"concert", "spectacle musical", "festival", "théâtre", "danse", "sport", "expo", "humour", "salon", "opéra", "cirque"}
+# Well-known festivals still held every year, whose Wikidata items carry a "point in time" (P585) or similar that
+# the structural filters read as "one-off". Each was checked on Wikidata and Wikipedia (and the festival's own site
+# where noted); Wikidata months/editions are not used for the claim, only the evidence below.
+# Checked and deliberately NOT here: Apple Music Festival Q3789908 (ended 2016), Love Parade Q153998 (dissolved,
+# last held 2010), Fete de la Concorde Q5511683 (a single 21 May 1848 event), TomorrowWorld Q17090248 (ended 2015).
+ALWAYS_KEEP: dict[str, str] = {
+    # Miami: annual electronic music festival every March at Bayfront Park since 1999; the 2026 edition was held
+    # 27-29 March (https://en.wikipedia.org/wiki/Ultra_Music_Festival).
+    "Q957459": "Ultra Music Festival, Miami",
+    # Werchter near Brussels: annual since 1975, early July; the 2026 edition is scheduled 2-5 July
+    # (https://en.wikipedia.org/wiki/Rock_Werchter).
+    "Q1547650": "Rock Werchter, Werchter",
+    # Sabadell near Barcelona: "se celebra anualment a Sabadell des del 2009" (https://ca.wikipedia.org/wiki/Embassa't);
+    # the festival's own site (https://embassat.com) lists the 19th edition for 13-16 May 2027.
+    "Q18696152": "Embassa't, Sabadell",
+}
 MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
 
 SOURCES = {
@@ -117,6 +140,24 @@ def festival_query(lat: float, lon: float, radius_km: int = RADIUS_KM) -> str:
   OPTIONAL {{ ?enw schema:about ?f ; schema:isPartOf <https://en.wikipedia.org/> }}
   OPTIONAL {{ ?frw schema:about ?f ; schema:isPartOf <https://fr.wikipedia.org/> }}
 }} GROUP BY ?f ?sl ORDER BY DESC(?sl) LIMIT 60"""
+
+
+def always_keep_query(ids: list[str]) -> str:
+    """The allow-listed items by id (no structural filters), with the latest dissolved/end date if Wikidata has one."""
+    values = " ".join(f"wd:{i}" for i in ids)
+    return f"""SELECT ?f ?sl (SAMPLE(?c) AS ?coord) (SAMPLE(?enL) AS ?en) (SAMPLE(?frL) AS ?fr)
+  (SAMPLE(?site) AS ?site) (SAMPLE(?mL) AS ?monthLabel) (SAMPLE(?catL) AS ?cat)
+  (SAMPLE(?enw) AS ?enwiki) (SAMPLE(?frw) AS ?frwiki) (MAX(?end) AS ?ended) WHERE {{
+  VALUES ?f {{ {values} }}
+  ?f wdt:P625 ?c ; wikibase:sitelinks ?sl ; rdfs:label ?enL . FILTER(LANG(?enL) = "en")
+  OPTIONAL {{ {{ ?f wdt:P576 ?end }} UNION {{ ?f wdt:P582 ?end }} }}
+  OPTIONAL {{ ?f rdfs:label ?frL . FILTER(LANG(?frL) = "fr") }}
+  OPTIONAL {{ ?f wdt:P856 ?site }}
+  OPTIONAL {{ ?f wdt:P837 ?m . ?m rdfs:label ?mL . FILTER(LANG(?mL) = "en") }}
+  OPTIONAL {{ ?f wdt:P31 ?k . ?k wdt:P279* wd:Q132241 . ?k rdfs:label ?catL . FILTER(LANG(?catL) = "en") }}
+  OPTIONAL {{ ?enw schema:about ?f ; schema:isPartOf <https://en.wikipedia.org/> }}
+  OPTIONAL {{ ?frw schema:about ?f ; schema:isPartOf <https://fr.wikipedia.org/> }}
+}} GROUP BY ?f ?sl"""
 
 
 def editions_query(ids: list[str]) -> str:
@@ -220,9 +261,47 @@ def parse_festivals(bindings: list[dict]) -> list[dict]:
     return out
 
 
+def parse_always_keep(bindings: list[dict], today: date, keep: dict[str, str] | None = None) -> list[dict]:
+    """Rows of always_keep_query -> items marked `_keep`, except ids not on the allow-list and festivals Wikidata
+    says were dissolved or ended on or before today (those are not held any more)."""
+    allowed = ALWAYS_KEEP if keep is None else keep
+    live = []
+    for b in bindings:
+        i = qid(val(b, "f") or "")
+        if i not in allowed:
+            continue
+        ended = day(val(b, "ended"))
+        if ended is not None and ended <= today:
+            continue
+        live.append(b)
+    items = parse_festivals(live)
+    for it in items:
+        it["_keep"] = True
+        it["_ev"] = True
+    return items
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(a))
+
+
+def merge_always_keep(items: list[dict], keep: list[dict] | None, lat: float, lon: float, radius_km: int = RADIUS_KM) -> list[dict]:
+    """Adds the allow-listed festivals within the radius that the query did not return (never twice), and flags
+    the ones it did return, so they rank first under the cap."""
+    wanted = {k["id"] for k in keep or [] if haversine_km(lat, lon, k["lat"], k["lng"]) <= radius_km}
+    for x in items:   # the query may return it too (without the keep flag): flag it so the cap cannot drop it
+        if x["id"] in wanted:
+            x["_keep"] = x["_ev"] = True
+    have = {x["id"] for x in items}
+    extra = [k for k in keep or [] if k["id"] in wanted and k["id"] not in have]
+    return items + extra
+
+
 def pick_recurring(items: list[dict], n: int = MAX_RECURRING) -> list[dict]:
-    """At most n items: those with evidence of recurrence first, then the most linked; shown most-linked first."""
-    top = sorted(items, key=lambda x: (not x.get("_ev"), -x["_sl"], x["id"]))[:n]
+    """At most n items: allow-listed first, then those with evidence of recurrence, then the most linked; shown most-linked first."""
+    top = sorted(items, key=lambda x: (not x.get("_keep"), not x.get("_ev"), -x["_sl"], x["id"]))[:n]
     return sorted(top, key=lambda x: (-x["_sl"], x["id"]))
 
 
@@ -245,13 +324,28 @@ def finish_recurring(items: list[dict]) -> list[dict]:
     return out
 
 
-def fetch_recurring(get: Callable[[str], str | None], lat: float, lon: float, today: date) -> list[dict] | None:
+def fetch_always_keep(get: Callable[[str], str | None], today: date, keep: dict[str, str] | None = None) -> list[dict] | None:
+    """The allow-listed festivals, once for all destinations; None when the endpoint failed."""
+    allowed = ALWAYS_KEEP if keep is None else keep
+    if not allowed:
+        return []
+    raw = get(sparql_url(always_keep_query(sorted(allowed))))
+    if raw is None:
+        return None
+    try:
+        return parse_always_keep(json.loads(raw)["results"]["bindings"], today, allowed)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def fetch_recurring(get: Callable[[str], str | None], lat: float, lon: float, today: date,
+                    keep: list[dict] | None = None) -> list[dict] | None:
     """None when the endpoint failed (so the previous file is kept); [] when there are no festivals."""
     raw = get(sparql_url(festival_query(lat, lon)))
     if raw is None:
         return None
     try:
-        items = pick_recurring(parse_festivals(json.loads(raw)["results"]["bindings"]))
+        items = pick_recurring(merge_always_keep(parse_festivals(json.loads(raw)["results"]["bindings"]), keep, lat, lon))
     except (ValueError, KeyError, TypeError):
         return None
     need = [it["id"] for it in items if it["month"] is None]
@@ -400,14 +494,14 @@ def encode(doc: dict) -> str:
 
 
 def build(dests: list[dict], get: Callable[[str], str | None], today: date, now: datetime,
-          out_dir: pathlib.Path, log: Callable[[str], None] = print) -> dict:
+          out_dir: pathlib.Path, log: Callable[[str], None] = print, keep: list[dict] | None = None) -> dict:
     """Fetches every destination, then (only if enough succeeded) writes the changed files."""
     docs: dict[str, dict] = {}
     failed = 0
     paris: list[dict] | None | bool = False   # False: not fetched yet
     for d in dests:
         code = d["code"]
-        rec = fetch_recurring(get, d["lat"], d["lon"], today)
+        rec = fetch_recurring(get, d["lat"], d["lon"], today, keep)
         dated: list[dict] = []
         ok = rec is not None
         if ok and code in PARIS_CODES:
@@ -482,8 +576,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit:
         dests = dests[:args.limit]
     http = things.Http(args.pause)
+    get = lambda u: http.request(u, attempts=4, timeout=70)  # noqa: E731
+    keep = fetch_always_keep(get, today)
+    if keep is None:
+        print("error: could not fetch the always-keep festivals; not writing", file=sys.stderr)
+        return 1
     try:
-        res = build(dests, lambda u: http.request(u, attempts=4, timeout=70), today, datetime.now(timezone.utc), args.out_dir)
+        res = build(dests, get, today, datetime.now(timezone.utc), args.out_dir, keep=keep)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

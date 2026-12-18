@@ -71,6 +71,26 @@ describe('PlacesPage', () => {
     expect(el.textContent).not.toMatch(/rank|percent|top \d|%/i);
   });
 
+  it('falls back to all years when the chosen year has no flights, in the chips and the image', async () => {
+    const { el, stable, fixture } = await render({ trip: boardedTrip() });
+    (fixture.componentInstance as unknown as { year: { set(v: string): void } }).year.set('1999');
+    await stable();
+    expect(el.querySelector('[data-year="all"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect((fixture.componentInstance as unknown as { effectiveYear(): string | null }).effectiveYear()).toBeNull();
+    expect(clean(el.querySelector('[data-flights]')?.textContent)).toBe('2 flights');
+  });
+
+  it('leaves the trip\'s own home airport off the map and the count even when it is not the hub', async () => {
+    const base = await render({ trip: boardedTrip() });
+    const shown = Array.from(base.el.querySelectorAll('[data-dot]')).map(d => d.getAttribute('data-dot')!);
+    expect(shown.length).toBeGreaterThan(1);
+    TestBed.resetTestingModule();
+    const { el } = await render({ trip: { ...boardedTrip(), homeAirport: shown[0] } });
+    expect(el.querySelector(`[data-dot="${shown[0]}"]`)).toBeNull();
+    expect(el.querySelector('[data-dot="YUL"]')).toBeNull();
+    expect(Array.from(el.querySelectorAll('[data-dot]')).map(d => d.getAttribute('data-dot'))).toEqual(shown.slice(1));
+  });
+
   it('adds and removes a country by tap, and remembers it', async () => {
     const { el, stable } = await render({ trip: boardedTrip() });
     el.querySelector<HTMLButtonElement>('[data-edit]')!.click();

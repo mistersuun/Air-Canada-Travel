@@ -15,7 +15,7 @@ export interface PlacesPrefs {
   added: string[];
   /** ISO codes of countries taken out of the count (computed from flights, but not wanted). */
   removed: string[];
-  /** Leave the home airport off the map, the airport count and the shared image. On by default. */
+  /** Leave the home airport off the map, the airport count and the shared image (flights and distance still count). On by default. */
   hideHome: boolean;
 }
 
@@ -89,15 +89,16 @@ const yearOf = (k: string) => k.slice(0, 4);
 
 /**
  * The view for one year (`year` null = all years). Manual countries belong to
- * "all years" only, since they carry no date. `home` is the home airport code.
+ * "all years" only, since they carry no date. `home` is the home airport code, or the codes when a
+ * trip started from another home than the hub.
  */
-export function placesView(all: readonly BoardedFlight[], year: string | null, prefs: PlacesPrefs, home: string): PlacesView {
+export function placesView(all: readonly BoardedFlight[], year: string | null, prefs: PlacesPrefs, home: string | readonly string[]): PlacesView {
   const years = [...new Set(all.map(f => yearOf(f.dateKey)))].sort().reverse();
   const flights = year ? all.filter(f => yearOf(f.dateKey) === year) : [...all];
   const stats = statsOf(flights);
-  const hidden = prefs.hideHome ? home.toUpperCase() : '';
+  const hidden = new Set(prefs.hideHome ? (typeof home === 'string' ? [home] : home).map(h => h.toUpperCase()) : []);
   const codes = new Set<string>();
-  for (const f of flights) for (const c of [f.origin, f.dest]) if (c !== hidden) codes.add(c);
+  for (const f of flights) for (const c of [f.origin, f.dest]) if (!hidden.has(c)) codes.add(c);
   const airports = [...codes].map(airportInfo).filter((a): a is AirportInfo => !!a).sort((a, b) => a.code.localeCompare(b.code));
   const removed = new Set(prefs.removed);
   const byIso = new Map<string, PlaceCountry>();

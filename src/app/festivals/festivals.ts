@@ -40,6 +40,8 @@ export interface FestivalSource { id: 'wikidata' | 'paris' }
 export interface FestivalsDoc {
   code: string;
   generatedAt: string | null;
+  /** Last day the dated list covers (date key), from the file or six months after generatedAt; null when there are no dated events. */
+  datedUntil: string | null;
   sources: readonly FestivalSource[];
   recurring: readonly RecurringFestival[];
   dated: readonly DatedEvent[];
@@ -92,6 +94,19 @@ function decodeDated(v: unknown): DatedEvent | null {
   };
 }
 
+/** Days of dated events a file holds (scripts/build-events.py HORIZON_DAYS): the fallback for a file without datedUntil. */
+const DATED_HORIZON_DAYS = 183;
+
+function addDays(key: string, n: number): string {
+  const d = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)) + n));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whether a trip's last day is after the dates the dated list covers (so "nothing listed" would not be a fact). */
+export function beyondDatedHorizon(doc: FestivalsDoc, to: string | null | undefined): boolean {
+  return !!doc.datedUntil && isDateKey(to) && to > doc.datedUntil;
+}
+
 /** Decodes a file; null when the shape is wrong or nothing usable is in it (never throws). */
 export function decodeFestivals(raw: unknown, code: string): FestivalsDoc | null {
   const r = rec(raw);
@@ -105,7 +120,10 @@ export function decodeFestivals(raw: unknown, code: string): FestivalsDoc | null
     return id === 'wikidata' || id === 'paris' ? [{ id }] : [];
   });
   const gen = str(r['generatedAt'], 40);
-  return { code, generatedAt: gen && isDateKey(gen.slice(0, 10)) ? gen.slice(0, 10) : null, sources, recurring, dated };
+  const generatedAt = gen && isDateKey(gen.slice(0, 10)) ? gen.slice(0, 10) : null;
+  const until = r['datedUntil'];
+  const datedUntil = !dated.length ? null : isDateKey(until) ? until : generatedAt ? addDays(generatedAt, DATED_HORIZON_DAYS) : null;
+  return { code, generatedAt, datedUntil, sources, recurring, dated };
 }
 
 /** Months (1 to 12) a range of date keys touches; empty when the range is unknown or reversed. */
@@ -128,7 +146,7 @@ export function duringRange(f: RecurringFestival, months: ReadonlySet<number>): 
   return f.month !== null && months.has(f.month);
 }
 
-/** Festivals whose month overlaps the range first, then the rest in file order (most-linked first). */
+/** Festivals whose month is one of the range's months first, then the rest in file order (most-linked first). */
 export function sortRecurring(list: readonly RecurringFestival[], months: ReadonlySet<number>): RecurringFestival[] {
   const during = list.filter(f => duringRange(f, months));
   return [...during, ...list.filter(f => !duringRange(f, months))];
@@ -154,7 +172,7 @@ export function shownName(n: Bilingual): { name: string; other: boolean } {
 /** Broad kind of a festival from its Wikidata type label, for a small tag. Null when it is none of these. */
 export function categoryKey(category: string | null): 'music' | 'film' | 'arts' | 'food' | null {
   const c = (category ?? '').toLowerCase();
-  if (/music|jazz|rock|concert|blues|folk|opera/.test(c)) return 'music';
+  if (/music|jazz|rock|concert|blues|opera/.test(c)) return 'music';   // "folk festival" is a fair; only "folk music" is music
   if (/film|cinema|movie/.test(c)) return 'film';
   if (/food|wine|beer|culinary|gastronom/.test(c)) return 'food';
   if (/art|theat|dance|comedy|literar|book|fashion|photo/.test(c)) return 'arts';

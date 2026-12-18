@@ -36,7 +36,7 @@ describe('DataCreditsComponent', () => {
     f.detectChanges();
     const el = f.nativeElement as HTMLElement;
     const fest = el.querySelector('[data-credit-festivals]')!;
-    expect(fest.textContent!.replace(/\s+/g, ' ')).toContain('Festivals and events Festivals from Wikidata (CC0) and events in Paris from Que faire à Paris (ODbL 1.0).');
+    expect(fest.textContent!.replace(/\s+/g, ' ')).toContain('Festivals and events Festivals from Wikidata (CC0) and events in Paris, data: Ville de Paris, Que faire à Paris, Open Database License (ODbL 1.0). The events extract is shared under the same licence.');
     expect([...fest.querySelectorAll('a')].map(a => a.href)).toEqual([
       'https://www.wikidata.org/', 'https://creativecommons.org/publicdomain/zero/1.0/',
       'https://opendata.paris.fr/explore/dataset/que-faire-a-paris-/', 'https://opendatacommons.org/licenses/odbl/1-0/',

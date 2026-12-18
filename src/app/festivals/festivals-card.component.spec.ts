@@ -38,20 +38,22 @@ describe('FestivalsCardComponent', () => {
       'Month not listed · Film Days (opens in a new tab)Film',
     ]);
     expect(el.querySelector<HTMLAnchorElement>('[data-festival] a')!.href).toBe('https://jazz.example/');
-    expect(el.querySelector('[data-festival-during]')).toBeNull();   // no dates known, nothing marked
+    expect(el.querySelector('[data-festival-samemonth]')).toBeNull();   // no dates known, nothing marked
     expect(el.querySelector('[data-dated-event]')!.textContent).toContain('Salon du livre');
   });
 
   it('lists festivals in the months of the dates first and says so in words', async () => {
     await render({ code: 'TST', from: '2027-01-10', to: '2027-01-14' });
     expect(rows()[0]).toContain('January · Winter Lights');
-    expect(rows()[0]).toContain('During your dates');
-    expect(el.querySelectorAll('[data-festival-during]').length).toBe(1);
+    expect(rows()[0]).toContain('Same month as your dates');
+    expect(el.querySelectorAll('[data-festival-samemonth]').length).toBe(1);
     expect(el.querySelector('[data-festivals]')!.textContent).toContain('Events on your dates');
     expect(el.querySelectorAll('[data-dated-event]').length).toBe(1);
     expect(el.querySelector('[data-dated-event]')!.textContent).toContain('Jan 10 – Jan 12');
     expect(el.querySelector('[data-dated-event]')!.textContent).toContain('Grand Palais');
-    expect(el.querySelector('[data-dated-event]')!.textContent).toContain('(in French)');
+    expect(el.querySelector('[data-dated-event]')!.textContent).not.toContain('(in French)');   // one note for the section, not a flag per row
+    expect(el.querySelector('[data-dated-lang]')!.textContent).toContain('Titles are in French');
+    expect(el.querySelector('[data-dated-until]')).toBeNull();
   });
 
   it('says so when no dated event falls on the dates', async () => {
@@ -60,12 +62,25 @@ describe('FestivalsCardComponent', () => {
     expect(el.querySelector('[data-dated-none]')!.textContent).toContain('No listed events on your dates.');
   });
 
+  it('says the list ends instead of "none" when the dates run past the dated data', async () => {
+    await render({ code: 'TST', from: '2027-08-01', to: '2027-08-05' });
+    expect(el.querySelector('[data-dated-none]')).toBeNull();
+    expect(el.querySelector('[data-dated-until]')!.textContent).toContain('Events are listed up to Jun 17, 2027.');
+  });
+
+  it('without datedUntil the horizon is six months after the build date', async () => {
+    const { datedUntil: _omit, ...old } = FESTIVALS_FIXTURE;
+    files['OLD'] = { ...old, generatedAt: '2026-12-20T05:20:00Z' };
+    await render({ code: 'OLD', from: '2027-08-01', to: '2027-08-05' });
+    expect(el.querySelector('[data-dated-until]')!.textContent).toContain('Jun 21, 2027');
+  });
+
   it('credits each source with its licence, and links Wikivoyage once the things file is loaded', async () => {
     await render({ code: 'TST' });
     const credit = el.querySelector('[data-festivals-credit]')!;
     const txt = credit.textContent!.replace(/\s+/g, ' ');
     expect(txt).toContain('Festivals from Wikidata (CC0).');
-    expect(txt).toContain('Events from Que faire à Paris (ODbL).');
+    expect(txt).toContain('Events: Ville de Paris, Que faire à Paris, Open Database License (ODbL). This extract is shared under the same licence.');
     expect(txt).toContain('Data from Dec 16, 2026.');
     expect(Array.from(credit.querySelectorAll('a')).map(a => a.getAttribute('href'))).toEqual([
       'https://www.wikidata.org/', 'https://creativecommons.org/publicdomain/zero/1.0/',
@@ -96,8 +111,10 @@ describe('FestivalsCardComponent', () => {
     setLocale('fr');
     await render({ code: 'TST', from: '2027-01-10', to: '2027-01-14' });
     expect(rows()[0]).toContain('janvier · Winter Lights');
-    expect(rows()[0]).toContain('Pendant vos dates');
-    expect(rows()[0]).toContain('(en anglais)');
+    expect(rows()[0]).toContain('Même mois que vos dates');
+    expect(rows()[0]).not.toContain('(en anglais)');
+    expect(el.querySelector('[data-festivals]')!.textContent).toContain('Certains noms sont en anglais');
+    expect(el.querySelector('[data-dated-lang]')).toBeNull();   // the Paris titles are French already
     expect(rows()[1]).toContain('juillet · Festival de jazz du port');
     expect(el.querySelector('[data-festivals]')!.textContent).toContain('Événements à vos dates');
     expect(el.querySelector('[data-festivals-credit]')!.textContent).toContain('Festivals tirés de');

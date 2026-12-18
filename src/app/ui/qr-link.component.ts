@@ -77,13 +77,16 @@ export class QrLinkComponent {
   constructor() {
     effect(() => {
       const url = this.url();
-      if (!this.open() || !url || url.length > QR_MAX_CHARS) return;
+      const open = this.open();
       const seq = ++this.seq;
       untracked(() => {
+        // Never leave the previous link's code above the new link text, or above a failure.
+        this.svg.set(null);
         this.failed.set(false);
+        if (!open || !url || url.length > QR_MAX_CHARS) return;
         renderBarcodeSvg(url, 'QRCode')
           .then(s => { if (seq === this.seq) this.svg.set(this.sanitizer.bypassSecurityTrustHtml(fitQr(s))); })
-          .catch(() => { if (seq === this.seq) this.failed.set(true); });
+          .catch(() => { if (seq === this.seq) { this.svg.set(null); this.failed.set(true); } });
       });
     });
   }

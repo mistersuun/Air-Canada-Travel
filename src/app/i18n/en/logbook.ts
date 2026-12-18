@@ -56,7 +56,7 @@ export const logbook = {
   'logbook.places.nFlights': "{n, plural, one {# flight} other {# flights}}",
   'logbook.places.year': "Year",
   'logbook.places.allYears': "All years",
-  'logbook.places.hideHome': "Hide my home airport",
+  'logbook.places.hideHome': "Hide my home airport on the map and image",
   'logbook.places.hideHomeHint': "Left off the map, the airport count and the shared image.",
   'logbook.places.map': "World map with a dot for each airport you flew to or from",
   'logbook.places.countriesH': "Countries",

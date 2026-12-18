@@ -13,8 +13,10 @@ const real = (problems: string[]): string[] => problems.filter(p => !p.includes(
 
 async function fillSide(page: Page, home: string) {
   // "Plan for both on this phone" is the default; the invite-link flow is one tap away (an opened invite goes straight to it).
-  const toggle = page.locator('[data-meet-mode=link]');
-  if (await toggle.isVisible()) await toggle.click();
+  // Wait for the lazy page to render either form before deciding: isVisible() does not wait.
+  const home1 = page.locator('[data-meet-home]');
+  await expect(home1.or(page.locator('[data-both-form]')).first()).toBeVisible();
+  if (!(await home1.isVisible())) await page.click('[data-meet-mode=link]');
   await page.fill('[data-meet-home]', home);
   await page.fill('[data-meet-from]', '2027-01-11');
   await page.fill('[data-meet-to]', '2027-01-31');

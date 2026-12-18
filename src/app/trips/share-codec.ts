@@ -35,12 +35,12 @@ export function fromBase64Url(s: string): Uint8Array {
   return out;
 }
 
-function hasCompression(): boolean {
+export function hasCompression(): boolean {
   return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
 }
 
 /** Runs bytes through a (de)compression stream and collects the output. */
-async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+export async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
   const writer = stream.writable.getWriter();
   // Not awaited before reading: the readable side must drain for the write to finish.
   const written = writer.write(new Uint8Array(bytes)).then(() => writer.close());

@@ -11,6 +11,7 @@ export const home = {
   'home.flightsShown': 'Flights shown',
   'home.plusConnections': '+ Connections',
   'home.commute': 'Commute to base ›',
+  'home.meetup': 'Meet up ›',
   'home.weekendFinder': 'Weekend finder ›',
   'home.destinations': 'Destinations',
   'home.backToExplore': 'Back to Explore',

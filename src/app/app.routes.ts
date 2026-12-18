@@ -83,6 +83,12 @@ export const routes: Routes = [
     title: 'shell.title.search',
   },
   {
+    // Meet up: two travellers' shared destinations and dates; the invite lives in the URL fragment (meetup/meetup-link.ts).
+    path: 'meetup',
+    loadComponent: () => import('./meetup/meetup.page').then(m => m.MeetupPage),
+    title: 'shell.title.meetup',
+  },
+  {
     path: 'trips',
     loadComponent: () => import('./pages/trips/trips.page').then(m => m.TripsPage),
     title: 'shell.title.trips',

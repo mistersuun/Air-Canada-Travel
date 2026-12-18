@@ -18,6 +18,8 @@ describe('nav-model', () => {
     expect(navSection('/to/LIS')).toBe('explore');
     expect(navSection('/flight/LIS/2026-10-01')).toBe('explore');
     expect(navSection('/map')).toBe('map');
+    expect(navSection('/meetup')).toBe('trips');
+    expect(isDetailPath('/meetup')).toBe(true);
     expect(navSection('/saved')).toBe('trips');
     expect(navSection('/trips')).toBe('trips');
     expect(navSection('/trips/abc/recover')).toBe('trips');

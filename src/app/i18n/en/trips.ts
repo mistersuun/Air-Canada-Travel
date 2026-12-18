@@ -465,4 +465,5 @@ export const trips = {
   'trips.events.looking': 'Looking…',
   'trips.events.none': 'No events listed',
   'trips.page.places': "Places I've been",
+  'trips.page.meetup': 'Meet up',
 } satisfies Messages;

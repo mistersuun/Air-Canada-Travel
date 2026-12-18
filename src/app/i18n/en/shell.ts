@@ -50,6 +50,7 @@ export const shell = {
   'shell.title.profile': 'Travel profile · Routes',
   'shell.title.commute': 'Commute to base · Routes',
   'shell.title.meetup': 'Meet up · Routes',
+  'shell.title.compareAirlines': 'Compare airlines · Routes',
   'shell.title.weekend': 'Weekend finder · Routes',
   'shell.title.plan': 'Round trip · Routes',
   'shell.title.compare': 'Compare · Routes',

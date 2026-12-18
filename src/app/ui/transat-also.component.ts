@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { getSchedulesForRoute } from '../data/schedule-index';
 import { TransatService } from '../planner/transat.service';
 import { transatBetween } from '../planner/transat';
@@ -19,12 +20,16 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 @Component({
   selector: 'app-transat-also',
   standalone: true,
-  imports: [TransatCardComponent],
+  imports: [TransatCardComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (shown()) {
-      <button type="button" class="ui-tag ui-tag--neutral also" data-transat-also [attr.aria-expanded]="open()" [attr.aria-controls]="'also-' + from() + to()"
-              [attr.aria-label]="label()" (click)="open.set(!open())">{{ text() }} {{ open() ? '⌃' : '⌄' }}</button>
+      <div class="row">
+        <button type="button" class="ui-tag ui-tag--neutral also" data-transat-also [attr.aria-expanded]="open()" [attr.aria-controls]="'also-' + from() + to()"
+                [attr.aria-label]="label()" (click)="open.set(!open())">{{ text() }} {{ open() ? '⌃' : '⌄' }}</button>
+        <a class="ui-link cmp" data-transat-compare [routerLink]="['/compare-airlines', to()]" [queryParams]="{ from: from() }"
+           [attr.aria-label]="tt('planner.transat.compareAria', { route: from() + ' → ' + to() })">{{ tt('planner.transat.compare') }}</a>
+      </div>
       @if (open()) {
         <div [id]="'also-' + from() + to()" data-transat-also-list>
           @if (primaryTs()) {
@@ -41,6 +46,8 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   `,
   styles: `
     :host { display: block; margin: 8px 0; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+    .cmp { min-height: 44px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 600; }
     .also { min-height: 44px; padding: 0 14px; cursor: pointer; font: inherit; font-size: 14px; }
     .ac { padding: 12px 16px; margin: 8px 0; display: grid; gap: 6px; }
     .ac__l { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }

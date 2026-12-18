@@ -96,6 +96,22 @@ export const MEET_EN = {
   'meetup.addedNote': 'Creates a trip with my dates; the flights are picked on the trip.', // i18n-ignore
   'meetup.carrier.AC': 'Air Canada', // i18n-ignore
   'meetup.carrier.TS': 'Air Transat', // i18n-ignore
+  'meetup.mode.aria': 'How to plan', // i18n-ignore
+  'meetup.mode.both': 'Plan for both on this phone', // i18n-ignore
+  'meetup.mode.link': 'Or send an invite link', // i18n-ignore
+  'meetup.bothSub': 'Enter both travellers here and see where and when you could both go. Nothing is sent or encrypted: the matching runs on this phone.', // i18n-ignore
+  'meetup.p1': 'Me (this phone)', // i18n-ignore
+  'meetup.p1Note': 'Add to trips saves only this person’s side.', // i18n-ignore
+  'meetup.p2': 'The other person', // i18n-ignore
+  'meetup.name': 'Name (optional)', // i18n-ignore
+  'meetup.discount': 'Discount', // i18n-ignore
+  'meetup.discountHint': 'One airline per person: Air Canada and Air Transat are never mixed.', // i18n-ignore
+  'meetup.when': 'Dates for both', // i18n-ignore
+  'meetup.youNamed': '{name} (you)', // i18n-ignore
+  'meetup.whoYou': 'you', // i18n-ignore
+  'meetup.summaryBoth': '{me}: {mine}. {other}: {theirs}.', // i18n-ignore
+  'meetup.editBoth': 'Change the details', // i18n-ignore
+  'meetup.addedNoteBoth': 'Saves a trip for {who} only, the person holding this phone. The other person adds theirs on their own phone.', // i18n-ignore
 } as const;
 
 export type MeetKey = keyof typeof MEET_EN;
@@ -188,6 +204,22 @@ export const MEET_FR: Readonly<Record<MeetKey, string>> = {
   'meetup.addedNote': 'Crée un voyage avec mes dates; les vols se choisissent dans le voyage.', // i18n-ignore
   'meetup.carrier.AC': 'Air Canada', // i18n-ignore
   'meetup.carrier.TS': 'Air Transat', // i18n-ignore
+  'meetup.mode.aria': 'Façon de planifier', // i18n-ignore
+  'meetup.mode.both': 'Planifier pour les deux sur ce téléphone', // i18n-ignore
+  'meetup.mode.link': 'Ou envoyer un lien d’invitation', // i18n-ignore
+  'meetup.bothSub': `Entrez les deux voyageurs ici pour voir où et quand vous pourriez voyager ensemble. Rien n’est envoyé ni chiffré${NB}: la recherche se fait sur ce téléphone.`, // i18n-ignore
+  'meetup.p1': 'Moi (ce téléphone)', // i18n-ignore
+  'meetup.p1Note': 'Ajouter aux voyages n’enregistre que le côté de cette personne.', // i18n-ignore
+  'meetup.p2': 'L’autre personne', // i18n-ignore
+  'meetup.name': 'Nom (facultatif)', // i18n-ignore
+  'meetup.discount': 'Rabais', // i18n-ignore
+  'meetup.discountHint': `Une seule compagnie par personne${NB}: Air Canada et Air Transat ne sont jamais combinées.`, // i18n-ignore
+  'meetup.when': 'Dates pour les deux', // i18n-ignore
+  'meetup.youNamed': '{name} (vous)', // i18n-ignore
+  'meetup.whoYou': 'vous', // i18n-ignore
+  'meetup.summaryBoth': `{me}${NB}: {mine}. {other}${NB}: {theirs}.`, // i18n-ignore
+  'meetup.editBoth': 'Modifier les détails', // i18n-ignore
+  'meetup.addedNoteBoth': 'Enregistre un voyage pour {who} seulement, la personne qui tient ce téléphone. L’autre ajoute le sien sur son propre téléphone.', // i18n-ignore
 };
 
 /** The meet-up message `key` in the active language. */

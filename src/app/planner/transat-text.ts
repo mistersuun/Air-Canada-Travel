@@ -22,6 +22,8 @@ export const TRANSAT_EN = {
   'planner.transat.alsoAcAria': 'Air Canada also flies {route}: show its nonstop flights', // i18n-ignore
   'planner.transat.acRow': '{flight} · {dep} → {arr} · {days}', // i18n-ignore
   'planner.transat.acNote': 'Air Canada schedules, read-only. Not part of your plan.', // i18n-ignore
+  'planner.transat.compare': 'Compare side by side', // i18n-ignore
+  'planner.transat.compareAria': 'Compare Air Canada and Air Transat on {route}, side by side', // i18n-ignore
   'planner.transat.alsoAria': 'Air Transat also flies {route}: show its nonstop flights', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Checked {date}', // i18n-ignore
@@ -91,6 +93,8 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'planner.transat.alsoAcAria': 'Air Canada dessert aussi {route} : afficher ses vols directs', // i18n-ignore
   'planner.transat.acRow': '{flight} · {dep} → {arr} · {days}', // i18n-ignore
   'planner.transat.acNote': 'Horaires d’Air Canada, en lecture seule. Ne fait pas partie de votre plan.', // i18n-ignore
+  'planner.transat.compare': 'Comparer côte à côte', // i18n-ignore
+  'planner.transat.compareAria': 'Comparer Air Canada et Air Transat sur {route}, côte à côte', // i18n-ignore
   'planner.transat.alsoAria': 'Air Transat dessert aussi {route} : afficher ses vols directs', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Vérifié le {date}', // i18n-ignore

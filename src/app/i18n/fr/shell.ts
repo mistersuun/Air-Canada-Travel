@@ -50,6 +50,7 @@ export const shell: Translation<typeof en> = {
   'shell.title.profile': 'Profil de voyage · Routes',
   'shell.title.commute': 'Navettage vers la base · Routes',
   'shell.title.meetup': 'Rencontre · Routes',
+  'shell.title.compareAirlines': 'Comparer les compagnies · Routes',
   'shell.title.weekend': 'Fins de semaine · Routes',
   'shell.title.plan': 'Aller-retour · Routes',
   'shell.title.compare': 'Comparer · Routes',

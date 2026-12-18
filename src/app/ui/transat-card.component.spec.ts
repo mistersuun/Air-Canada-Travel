@@ -204,6 +204,18 @@ describe('TransatAlsoComponent', () => {
   }
   const settle = async (f: { whenStable(): Promise<unknown>; detectChanges(): void }) => { for (let i = 0; i < 4; i++) { await f.whenStable(); f.detectChanges(); } };
 
+  it('the chip has a "Compare side by side" link to the compare page for this pair, on either discount, only when the other airline flies it', async () => {
+    const f = also([TIMED]);
+    await settle(f.fixture);
+    const a = f.el.querySelector<HTMLAnchorElement>('[data-transat-compare]')!;
+    expect(a.textContent).toContain('Compare side by side');
+    expect(a.getAttribute('href')).toBe('/compare-airlines/CUN?from=YUL');
+    expect(a.getAttribute('aria-label')).toContain('YUL → CUN');
+    f.fixture.componentInstance.to.set('XXX');
+    await settle(f.fixture);
+    expect(f.el.querySelector('[data-transat-compare]')).toBeNull();
+  });
+
   it('on an Air Canada discount: a text chip when Air Transat flies exactly this pair; tapping lists its rows, read-only, with the notice', async () => {
     const f = also([TIMED]);
     await settle(f.fixture);

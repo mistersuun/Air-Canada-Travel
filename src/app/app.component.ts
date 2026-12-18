@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, Injector, computed, effect, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { SettingsComponent } from './components/settings/settings.component';
 import { ToastComponent } from './components/toast/toast.component';
@@ -11,7 +11,7 @@ import { ShortcutsSheetComponent } from './shell/shortcuts-sheet.component';
 import { ShellShortcutsDirective } from './shell/shortcuts';
 import { TabBarComponent } from './shell/tab-bar.component';
 import { TopNavComponent } from './shell/top-nav.component';
-import { TransatService } from './planner/transat.service';
+import { PrefsService } from './state/prefs.service';
 import { TripsService } from './trips/trips.service';
 import { ListingNotifierService } from './trips/listing-notifier.service';
 import { hasSkywash, isPassView } from './shell/nav-model';
@@ -65,7 +65,9 @@ interface ToastView {
     <app-tab-bar />
 
     @if (state.settingsOpen()) {
-      <app-settings (closed)="state.closeSettings()" />
+      @defer (on immediate) {
+        <app-settings (closed)="state.closeSettings()" />
+      }
     }
     @if (state.shortcutsOpen()) {
       <app-shortcuts-sheet (closed)="state.closeShortcuts()" />
@@ -98,12 +100,17 @@ export class AppComponent {
   protected readonly pwa = inject(PwaUpdateService);
   protected readonly onboarding = inject(OnboardingService);
   private readonly trips = inject(TripsService);
-  private readonly transat = inject(TransatService);   // loads transat.json only while Air Transat is on
+  private readonly prefs = inject(PrefsService);
+  private readonly injector = inject(Injector);
   private readonly doc = inject(DOCUMENT);
   private readonly badge = inject(AppBadgeService);   // keeps the app-icon badge in step
   private readonly listing = inject(ListingNotifierService);
 
   constructor() {
+    // The Air Transat loader is a lazy chunk, created only once the traveller has Air Transat on (nothing is fetched before).
+    effect(() => {
+      if (this.prefs.transatOn()) void import('./planner/transat.service').then(m => this.injector.get(m.TransatService));
+    });
     this.listing.check(this.state.nowMs());   // local notification only if permission was already granted
   }
 

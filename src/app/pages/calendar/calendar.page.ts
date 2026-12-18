@@ -19,6 +19,7 @@ import { calendarPath, destPath, planPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { StayChipsComponent } from '../../ui/stay-chips.component';
 import { TransatCardComponent } from '../../ui/transat-card.component';
+import { tt } from '../../planner/transat-text';
 import { TransatService } from '../../planner/transat.service';
 import { TRANSAT_CODE } from '../../planner/transat';
 import { breakLegend } from '../../trips/engine/busy-signals';
@@ -196,7 +197,7 @@ function writeLegendOpen(open: boolean): void {
                     <li><i class="dm dm--dotted" aria-hidden="true"></i>{{ t('planner.legend.conn') }}</li>
                     <li><span class="lg__dash" aria-hidden="true">–</span>{{ t('planner.legend.none') }}</li>
                     <li><i class="lg__hatch dm--hatch" aria-hidden="true"></i>{{ t('planner.legend.unpublished') }}</li>
-                    @if (transat.enabled()) { <li data-legend-transat><span class="lg__ts" aria-hidden="true">{{ tsCode }}</span>{{ t('planner.transat.legend') }}</li> }
+                    @if (transat.enabled()) { <li data-legend-transat><span class="lg__ts" aria-hidden="true">{{ tsCode }}</span>{{ tt('planner.transat.legend') }}</li> }
                     <li><i class="lg__m lg__m--h" aria-hidden="true"></i>{{ t('planner.legend.holiday') }}</li>
                     <li><i class="lg__m lg__m--b" aria-hidden="true"></i>{{ breakLegend() ?? t('planner.legend.break') }}</li>
                   </ul>
@@ -419,6 +420,7 @@ function writeLegendOpen(open: boolean): void {
 })
 export class CalendarPage {
   protected readonly t = t;
+  protected readonly tt = tt;
   protected readonly state = inject(AppStateService);
   protected readonly transat = inject(TransatService);
   protected readonly tsCode = TRANSAT_CODE;

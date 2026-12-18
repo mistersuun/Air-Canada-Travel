@@ -6,6 +6,7 @@ import { deName } from '../../i18n/elision';
 import { t } from '../../i18n/t';
 import { GroundTimetableService } from '../../places/ground-timetable.service';
 import { nearPartnerAirport, partnerReach, reachGateways } from '../../places/reach';
+import { TransatCardComponent } from '../../ui/transat-card.component';
 import { PartnersService } from '../../planner/partners.service';
 import { AppStateService } from '../../state/app-state.service';
 import { ProvenanceTagComponent } from '../../trips/ui/provenance-tag.component';
@@ -34,7 +35,7 @@ type Editing = 'dep' | 'home' | 'hub';
 @Component({
   selector: 'app-reach-page',
   standalone: true,
-  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent, ThingsCardComponent],
+  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent, ThingsCardComponent, TransatCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare reach">
@@ -70,6 +71,7 @@ type Editing = 'dep' | 'home' | 'hub';
             </section>
           }
           @case ('ready') {
+            <app-transat-card [near]="placeObj()" [fmt]="state.timeFormat()" data-reach-transat />
             @if (served(); as code) {
               <section class="ui-card empty" role="status" data-served>
                 <h1 class="ui-h3">{{ t('places.reach.flies', { place: placeName() }) }}</h1>

@@ -15,7 +15,6 @@ import { DESTINATIONS, HUBS } from '../data/destinations';
 import { getDestinationCodes, getOriginCodes, scheduleVersion } from '../data/schedule-index';
 import { EXTRA_AIRPORTS, isHub } from '../utils/airports';
 import { installedPartners, partnerLegs, partnersVersion, type PartnerInfo } from './partners';
-import { installedTransat, transatLegs, transatVersion } from './transat';
 import {
   DEFAULT_MAX_LAYOVER, DEFAULT_MIN_CONNECT, HUB_FLIGHTS, Itinerary, OVERNIGHT_MAX_LAYOVER, estimatesAllowed, segmentFlights,
 } from '../utils/connections';
@@ -101,6 +100,22 @@ export function mergeNetworks(...nets: readonly LegNetwork[]): LegNetwork {
     },
   };
 }
+
+/**
+ * An optional extra source of legs (Air Transat, registered by planner/transat.ts when its lazy chunk loads).
+ * `version()` changes whenever its legs change, so the memoised networks and results are dropped.
+ */
+export interface LegSource {
+  version(): number;
+  legs(dateKey: string, before: number, after: number): RouteLeg[];
+}
+const extraSources: LegSource[] = [];
+
+export function registerLegSource(s: LegSource): void {
+  if (!extraSources.includes(s)) extraSources.push(s);
+}
+
+const extrasVersion = (): number => extraSources.reduce((n, s) => n * 31 + s.version(), 0);
 
 /** Local dates either side of the departure day that a search window spans. */
 export const WINDOW_BEFORE = 1;
@@ -580,17 +595,17 @@ const NET_MAX = 16;
 const MEMO_MAX = 500;
 let memoVersion = -1;
 let memoPartners = -1;
-let memoTransat = -1;
+let memoExtras = -1;
 const nets = new Map<string, LegNetwork>();
 const memo = new Map<string, readonly RouteItinerary[]>();
 
 function invalidate(): void {
-  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion() || memoTransat !== transatVersion()) {
+  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion() || memoExtras !== extrasVersion()) {
     nets.clear();
     memo.clear();
     memoVersion = scheduleVersion();
     memoPartners = partnersVersion();
-    memoTransat = transatVersion();
+    memoExtras = extrasVersion();
   }
 }
 
@@ -602,8 +617,10 @@ export function networkFor(dateKey: string): LegNetwork {
     n = scheduleNetwork(dateKey);
     const partners = installedPartners();
     if (partners.length) n = mergeNetworks(n, listNetwork(partnerLegs(partners, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
-    const ts = installedTransat();
-    if (ts.some(r => r.confidence === 'timed')) n = mergeNetworks(n, listNetwork(transatLegs(ts, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
+    for (const x of extraSources) {
+      const legs = x.legs(dateKey, WINDOW_BEFORE, WINDOW_AFTER);
+      if (legs.length) n = mergeNetworks(n, listNetwork(legs));
+    }
     nets.set(dateKey, n);
     if (nets.size > NET_MAX) nets.delete(nets.keys().next().value!);
   }

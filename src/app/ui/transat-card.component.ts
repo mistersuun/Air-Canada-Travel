@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { t } from '../i18n/t';
+import { tt } from '../planner/transat-text';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
+import { AirportIndexService } from '../places/airport-index.service';
+import { greatCircleKm } from '../utils/geo';
 import { TransatService } from '../planner/transat.service';
 import {
   TRANSAT_HOST, TRANSAT_SITE, transatAt, transatDayNames, transatPair, transatStale, type TransatRow,
@@ -36,20 +38,20 @@ let nextId = 0;
   template: `
     @if (views().length) {
       <section class="ts" data-transat-card [attr.aria-labelledby]="hid">
-        <p class="ts__t" [id]="hid"><span class="ui-tag ui-tag--neutral" data-transat-badge>{{ t('planner.transat.name') }}</span> <b>{{ t('planner.transat.title') }}</b></p>
-        <p class="ts__s ui-sub">{{ t('planner.transat.sub') }}</p>
+        <p class="ts__t" [id]="hid"><span class="ui-tag ui-tag--neutral" data-transat-badge>{{ tt('planner.transat.name') }}</span> <b>{{ tt('planner.transat.title') }}</b></p>
+        <p class="ts__s ui-sub">{{ tt('planner.transat.sub') }}</p>
         <ul class="ts__l">
           @for (v of views(); track v.key) {
             <li class="ts__i" data-transat-row>
               <b class="tn">{{ v.route }}</b>
               <span class="tn">{{ v.days }} · {{ v.window }}</span>
               <span class="ui-sub tn">{{ v.detail }}</span>
-              <span class="ui-sub tn">{{ v.checked }} · <a class="ui-link" [href]="v.url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="v.aria">{{ t('planner.transat.source') }}</a></span>
-              @if (v.stale) { <span class="ui-tag ui-tag--amber" data-transat-stale>{{ t('planner.transat.stale') }}</span> }
+              <span class="ui-sub tn">{{ v.checked }} · <a class="ui-link" [href]="v.url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="v.aria">{{ tt('planner.transat.source') }}</a></span>
+              @if (v.stale) { <span class="ui-tag ui-tag--amber" data-transat-stale>{{ tt('planner.transat.stale') }}</span> }
             </li>
           }
         </ul>
-        <p class="ts__n ui-sub" data-transat-notice>{{ t('planner.transat.notAffiliated') }} <a class="ui-link" [href]="site" target="_blank" rel="noopener noreferrer">{{ host }}</a></p>
+        <p class="ts__n ui-sub" data-transat-notice>{{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="site" target="_blank" rel="noopener noreferrer">{{ host }}</a></p>
       </section>
     }
   `,
@@ -64,25 +66,42 @@ let nextId = 0;
   `,
 })
 export class TransatCardComponent {
-  protected readonly t = t;
+  protected readonly tt = tt;
   protected readonly site = TRANSAT_SITE;
   protected readonly host = TRANSAT_HOST;
   private readonly svc = inject(TransatService);
   private readonly state = inject(AppStateService);
+  private readonly airports = inject(AirportIndexService);
   protected readonly hid = `ts-h-${nextId++}`;
 
   /** The place (airport code) whose Air Transat rows to list. */
-  readonly code = input.required<string>();
+  readonly code = input<string>('');
+  /** Instead of `code`: a place; lists the rows into airports within `radiusKm` of it (Reach). */
+  readonly near = input<{ lat: number; lng: number } | null>(null);
+  readonly radiusKm = input(150);
   /** With `code`: only the rows between the two, either direction. */
   readonly other = input<string | null>(null);
   /** '12h' | '24h' for timed rows. */
   readonly fmt = input<'12h' | '24h'>('24h');
+
+  constructor() {
+    effect(() => { if (this.near() && this.svc.enabled()) void this.airports.ensureLoaded(); });
+  }
 
   private readonly rows = computed<TransatRow[]>(() => {
     if (!this.svc.enabled()) return [];
     const all = this.svc.rows();
     const o = this.other();
     const today = this.state.todayKey();
+    const place = this.near();
+    if (place) {
+      const close = new Set<string>();
+      for (const r of all) {
+        const pos = this.airports.position(r.to);
+        if (pos && greatCircleKm(place, pos) <= this.radiusKm()) close.add(r.to);
+      }
+      return all.filter(r => close.has(r.to) && r.validTo >= today).sort((a, b) => a.validFrom.localeCompare(b.validFrom) || a.from.localeCompare(b.from));
+    }
     return (o ? transatPair(this.code(), o, all) : transatAt(this.code(), all))
       .filter(r => r.validTo >= today)
       .sort((a, b) => a.validFrom.localeCompare(b.validFrom) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
@@ -98,15 +117,15 @@ export class TransatCardComponent {
       return {
         key: `${r.from}${r.to}${r.validFrom}${i}`,
         route,
-        days: transatDayNames(r.days, weekdayShort),
-        window: t('planner.transat.window', { start: date(r.validFrom), end: date(r.validTo) }),
+        days: r.days === undefined ? tt('planner.transat.flies') : transatDayNames(r.days, weekdayShort),
+        window: tt('planner.transat.window', { start: date(r.validFrom), end: date(r.validTo) }),
         detail: r.confidence === 'timed'
-          ? t('planner.transat.timed', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt) })
-          : t('planner.transat.timesUnknown'),
-        checked: t('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
+          ? tt('planner.transat.timed', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt) })
+          : tt('planner.transat.timesUnknown'),
+        checked: tt('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
         stale: transatStale(r, today),
         url: r.source,
-        aria: t('planner.transat.sourceAria', { route: names }),
+        aria: tt('planner.transat.sourceAria', { route: names }),
       };
     });
   });

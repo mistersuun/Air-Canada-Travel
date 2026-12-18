@@ -9,6 +9,7 @@ import { AirportIndexService } from '../../places/airport-index.service';
 import { getOriginCodes } from '../../data/schedule-index';
 import { partnerDestinations } from '../../planner/partners';
 import { TransatCardComponent } from '../../ui/transat-card.component';
+import { tt } from '../../planner/transat-text';
 import { TransatService } from '../../planner/transat.service';
 import { PartnersService } from '../../planner/partners.service';
 import { stripKeys, type DayCount } from '../../planner/round-trip';
@@ -196,7 +197,7 @@ function idle(fn: () => void): () => void {
                         </div>
                       }
                       @if (l.ext; as x) {
-                        <p class="leg__n" data-transat-leg>{{ t('planner.transat.notAffiliated') }} <a class="ui-link" [href]="x.url" target="_blank" rel="noopener noreferrer"
+                        <p class="leg__n" data-transat-leg>{{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="x.url" target="_blank" rel="noopener noreferrer"
                           [attr.aria-label]="x.aria">{{ x.text }}</a></p>
                       }
                       @if (l.partner; as p) {
@@ -291,6 +292,7 @@ function idle(fn: () => void): () => void {
 })
 export class SearchPage {
   protected readonly t = t;
+  protected readonly tt = tt;
   protected readonly state = inject(AppStateService);
   private readonly prefs = inject(PrefsService);
   private readonly router = inject(Router);

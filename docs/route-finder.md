@@ -271,11 +271,18 @@ pages (press releases, trade news) and each cites its `source` and `checked`
 date. `v: 1`, `rows[]`: `from`, `to`, `days` (ISO weekdays confirmed, `"36"`),
 `validFrom`, `validTo`, `source` (https), `checked`, `confidence`:
 
+- `route`: the route operates in `validFrom` … `validTo` (the season the source states; where a
+  source gives only a start, the end is the IATA season end the source names, NW26 = 2027-03-27).
+  No `days`, no times. The card says "Flies this season · days not published".
 - `pattern`: route + weekdays + season only. No `flight`, `dep` or `arr` (the
   spec fails if a pattern row carries them). Never invent times or numbers.
 - `timed`: also a verified `flight` (`TS123`), local `dep` / `arr` and `arrDay`.
 
-`transat.spec.ts` validates the file (schema, IATA codes in airports.json,
+`also` lists further https pages that confirm the row. A timed row stores one fixed local time, so
+its window never spans a clock change (2026-11-01, 2027-03-14, 2027-03-28); the remainder of the season
+is a `pattern` row. Never guess a window: a route with no stated season is left out.
+
+`transat.spec.ts` and `scripts/tests/test_transat_data.py` validate the file (schema, IATA codes in airports.json,
 https source, `checked` within 180 days: re-check and bump the date).
 
 **Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat
@@ -285,7 +292,12 @@ collide with an AC record on the same city pair. Timed rows become ordinary
 legs (`carrier: 'TS'`, `kind: 'published'`) merged into `networkFor`; a change
 of carrier already uses the 90-minute partner minimum connection.
 
-**Pattern rows are day-level availability.** They show the weekdays and
+**Bundle.** All Air Transat text lives in `planner/transat-text.ts` (EN + fr-CA, `tt()`), not in the main
+catalogues, and Settings itself is a deferred chunk, so the feature adds nothing to the initial bundle.
+`planner/transat.ts` registers its legs with the route finder (`registerLegSource`) when its lazy chunk
+loads. On Reach the card lists the rows into airports within 150 km of the place.
+
+**Pattern and route rows are day-level availability.** They show the weekdays and
 "Times not published" (`ui/transat-card.component.ts`) on the destination
 page, the search results (for the From → To pair) and the calendar (for the
 home hub and the destination), and the calendar legend gains an "Air Transat

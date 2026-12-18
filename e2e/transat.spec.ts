@@ -55,3 +55,17 @@ test('the saved choice survives a reload, and French uses its own words', async 
   await expect(card).toContainText('Heures non publiées');
   await expect(card).toContainText('n’est pas affilié à Air Transat');
 });
+
+test('a route row says it flies this season with the days not published, and Data credits names Air Transat', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL', showTransat: true })));
+  await page.goto('/to/FLL');
+  const card = page.locator('[data-transat-card]');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('YUL → FLL');
+  await expect(card).toContainText('Flies this season · days not published');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await sheet.getByText('Data credits').click();
+  await expect(sheet.locator('[data-transat-credit]')).toContainText('sources listed per route');
+});

@@ -40,10 +40,4 @@ export const settings = {
     'Once or twice a day, look for new schedules and send a notification. Android and Chrome only; the browser decides when it runs, so it is best effort.',
   'settings.bg.blocked': 'Notifications are blocked, so there is nothing to show. Allow them in your browser settings to turn this on.',
   'settings.bg.failed': 'This browser would not allow it. Install the app to your home screen or desktop and try again.',
-  'settings.transat': 'Also show Air Transat flights',
-  'settings.transatHint': 'Adds Air Transat routes and weekdays from public pages. Not affiliated with Air Transat; check airtransat.com before you travel.',
-  'settings.benefits': 'My travel benefits: airlines I can use',
-  'settings.benefitsHint': 'Air Transat here turns its flights on unless you choose otherwise above.',
-  'settings.benefit.AC': 'Air Canada',
-  'settings.benefit.TS': 'Air Transat',
 } satisfies Messages;

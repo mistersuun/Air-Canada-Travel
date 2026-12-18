@@ -5,8 +5,9 @@ import { HUBS } from '../../data/destinations';
 import { AppStateService } from '../../state/app-state.service';
 import { PhotoService } from '../../state/photo.service';
 import {
-  BENEFIT_AIRLINES, MAX_LAYOVER_OPTIONS, MIN_CONNECT_OPTIONS, PrefsService, THEMES, ThemePref, TimeFormat,
+  MAX_LAYOVER_OPTIONS, MIN_CONNECT_OPTIONS, PrefsService, THEMES, ThemePref, TimeFormat,
 } from '../../state/prefs.service';
+import { SettingsTransatComponent } from './settings-transat.component';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
 import { SegComponent, SegOption } from '../../ui/seg.component';
 import { LISTING_HOURS_OPTIONS } from '../../trips/engine/listing';
@@ -41,7 +42,7 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
   standalone: true,
   imports: [
     GlassSheetComponent, SegComponent, IconComponent, SettingsDataComponent, SettingsHistoryComponent, DataCreditsComponent,
-    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent,
+    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent, SettingsTransatComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -110,25 +111,7 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
           </label>
         </section>
 
-        <section class="grp" data-transat-settings>
-          <p class="ui-label">{{ t('planner.transat.name') }}</p>
-          <label class="row" for="settings-transat">
-            <span class="row__tx"><span class="nm">{{ t('settings.transat') }}</span><span class="hint">{{ t('settings.transatHint') }}</span></span>
-            <input id="settings-transat" type="checkbox" role="switch" class="switch" data-setting="transat"
-                   [checked]="prefs.transatOn()" (change)="setTransat($event)">
-          </label>
-          <fieldset class="field benefits">
-            <legend class="nm">{{ t('settings.benefits') }}</legend>
-            @for (a of benefitList; track a) {
-              <label class="row" [for]="'settings-benefit-' + a">
-                <span class="row__tx"><span class="nm">{{ benefitLabel(a) }}</span></span>
-                <input [id]="'settings-benefit-' + a" type="checkbox" class="switch" [attr.data-benefit]="a"
-                       [checked]="p().benefitAirlines.includes(a)" (change)="setBenefit(a, $event)">
-              </label>
-            }
-            <span class="hint">{{ t('settings.benefitsHint') }}</span>
-          </fieldset>
-        </section>
+        <app-settings-transat />
 
         <app-settings-profile />
 
@@ -277,24 +260,6 @@ export class SettingsComponent {
 
   protected setConnections(e: Event): void {
     this.state.setShowConnections((e.target as HTMLInputElement).checked);
-  }
-
-  protected readonly benefitList = BENEFIT_AIRLINES;
-
-  protected benefitLabel(code: string): string {
-    return code === 'TS' ? t('settings.benefit.TS') : t('settings.benefit.AC');
-  }
-
-  protected setTransat(e: Event): void {
-    this.prefs.update({ showTransat: (e.target as HTMLInputElement).checked });
-  }
-
-  protected setBenefit(code: string, e: Event): void {
-    const on = (e.target as HTMLInputElement).checked;
-    const cur = this.p().benefitAirlines;
-    const next = BENEFIT_AIRLINES.filter(c => (c === code ? on : cur.includes(c)));
-    // Nothing chosen falls back to Air Canada (sanitizePrefs does the same), so the boxes never show an empty set.
-    this.prefs.update({ benefitAirlines: next.length ? next : ['AC'] });
   }
 
   protected setOvernight(e: Event): void {

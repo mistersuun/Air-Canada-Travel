@@ -97,8 +97,7 @@ export function currentDestinationCode(v: unknown): unknown {
 
 /** Known airlines only, de-duplicated, in BENEFIT_AIRLINES order; AC when nothing valid is given. */
 function sanitizeBenefits(v: unknown): string[] {
-  if (!Array.isArray(v)) return ['AC'];
-  const out = BENEFIT_AIRLINES.filter(c => v.includes(c));
+  const out = Array.isArray(v) ? BENEFIT_AIRLINES.filter(c => v.includes(c)) : [];
   return out.length ? out : ['AC'];
 }
 
@@ -172,9 +171,6 @@ export class PrefsService {
   readonly language = computed(() => this.state().language);
   readonly timeFormat = computed(() => this.state().timeFormat);
   readonly listingHours = computed(() => this.state().listingHours);
-  readonly benefitAirlines = computed(() => this.state().benefitAirlines, {
-    equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
-  });
   /** Air Transat flights are shown: the Settings toggle, else whether Air Transat is among the benefit airlines. */
   readonly transatOn = computed(() => this.state().showTransat ?? this.state().benefitAirlines.includes('TS'));
   readonly favourites = computed(() => this.state().favourites, {

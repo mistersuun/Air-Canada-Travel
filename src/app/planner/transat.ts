@@ -4,7 +4,9 @@
  * weekly pattern, each citing the public page it came from and the date it
  * was checked. Nothing is scraped from airtransat.com.
  *
- * Two confidences:
+ * Three confidences:
+ *  - 'route': the route operates in the stated window; days and times are not
+ *    published. Shown as "Flies this season · days not published"; never legs.
  *  - 'pattern': route + weekdays + season only. Shown as day-level
  *    availability ("times not published"); never fed to the timed route
  *    finder, so no connection is ever built on a time we do not have.
@@ -17,7 +19,7 @@
  */
 import { airportTz } from '../utils/airports';
 import { MINUTE_MS, addDays, isDateKey, toUtcMs, weekdayIndex } from '../utils/time';
-import type { RouteLeg } from './route-finder';
+import { registerLegSource, type RouteLeg } from './route-finder';
 
 export const TRANSAT_URL = 'data/transat.json';
 export const TRANSAT_SITE = 'https://www.airtransat.com/';
@@ -29,8 +31,8 @@ export const TRANSAT_STALE_DAYS = 180;
 export interface TransatRow {
   from: string;
   to: string;
-  /** ISO weekdays the flight operates, Mon = 1 … Sun = 7 ('36'). */
-  days: string;
+  /** ISO weekdays the flight operates, Mon = 1 … Sun = 7 ('36'). Absent on 'route' rows (days not published). */
+  days?: string;
   validFrom: string;
   validTo: string;
   /** Verified flight number ('TS123'); only when it was read from a public page. */
@@ -41,11 +43,13 @@ export interface TransatRow {
   arr?: string;
   /** Local arrival date minus departure date, with dep/arr. */
   arrDay?: number;
-  /** https page the row was read from. */
+  /** https page the row was read from (it states the route operates in the window). */
   source: string;
+  /** Further https pages that confirm the same row. */
+  also?: string[];
   /** Date the page was read (YYYY-MM-DD). */
   checked: string;
-  confidence: 'pattern' | 'timed';
+  confidence: 'route' | 'pattern' | 'timed';
 }
 
 export interface TransatFile {
@@ -63,14 +67,18 @@ export function transatRowProblem(r: unknown): string | null {
   const s = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : '');
   if (!IATA.test(s('from'))) return 'from';
   if (!IATA.test(s('to')) || s('to') === s('from')) return 'to';
-  if (!/^[1-7]{1,7}$/.test(s('days')) || new Set(s('days')).size !== s('days').length) return 'days';
   if (!isDateKey(o['validFrom'])) return 'validFrom';
   if (!isDateKey(o['validTo']) || (o['validTo'] as string) < (o['validFrom'] as string)) return 'validTo';
   if (!/^https:\/\/\S+$/.test(s('source'))) return 'source';
   if (!isDateKey(o['checked'])) return 'checked';
-  if (o['confidence'] !== 'pattern' && o['confidence'] !== 'timed') return 'confidence';
+  if (o['also'] !== undefined && !(Array.isArray(o['also']) && o['also'].every(u => typeof u === 'string' && /^https:\/\/\S+$/.test(u)))) return 'also';
+  const conf = o['confidence'];
+  if (conf !== 'route' && conf !== 'pattern' && conf !== 'timed') return 'confidence';
   const timed = ['flight', 'dep', 'arr'].filter(k => o[k] !== undefined);
-  if (o['confidence'] === 'pattern' && (timed.length || o['arrDay'] !== undefined)) return 'pattern rows carry no flight or times'; // i18n-ignore
+  if (conf !== 'timed' && (timed.length || o['arrDay'] !== undefined)) return 'only timed rows carry a flight or times'; // i18n-ignore
+  if (conf === 'route') {
+    if (o['days'] !== undefined) return 'route rows carry no days'; // i18n-ignore
+  } else if (!/^[1-7]{1,7}$/.test(s('days')) || new Set(s('days')).size !== s('days').length) return 'days';
   if (o['confidence'] === 'timed') {
     if (!/^TS\d{1,4}$/.test(s('flight'))) return 'flight';
     if (!HHMM.test(s('dep'))) return 'dep';
@@ -94,7 +102,7 @@ function isoDay(key: string): string {
 
 /** True when the row operates on local departure date `dateKey`. */
 export function transatOperatesOn(r: TransatRow, dateKey: string): boolean {
-  return dateKey >= r.validFrom && dateKey <= r.validTo && r.days.includes(isoDay(dateKey));
+  return dateKey >= r.validFrom && dateKey <= r.validTo && (r.days === undefined || r.days.includes(isoDay(dateKey)));
 }
 
 /** True when `checked` is more than TRANSAT_STALE_DAYS before `today`. */
@@ -164,3 +172,6 @@ export function transatPair(a: string, b: string, rows: readonly TransatRow[] = 
 export function transatDayNames(days: string, name: (isoIndex: number) => string): string {
   return [...days].sort().map(d => name(+d - 1)).join(', ');
 }
+
+// The route finder reads Air Transat legs through this hook, so it carries none of this module until it loads.
+registerLegSource({ version: transatVersion, legs: (dateKey, before, after) => transatLegs(installed, dateKey, before, after) });

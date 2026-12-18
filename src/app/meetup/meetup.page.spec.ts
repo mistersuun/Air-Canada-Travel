@@ -33,9 +33,11 @@ async function settle(fixture: { detectChanges(): void; whenStable(): Promise<un
   }
 }
 
-async function render(fragment: string | null = null, stored: MeetSide | null = null, prefs: object = {}, session: string | null = null, tsFetch: () => Promise<unknown> = async () => ({ v: 1, rows: [] })) {
+async function render(fragment: string | null = null, stored: MeetSide | null = null, prefs: object = {}, session: string | null = null, tsFetch: () => Promise<unknown> = async () => ({ v: 1, rows: [] }), bothSaved: object | null = { mode: 'link' }) {
   localStorage.removeItem('ac.meetup.mine.v1');
   sessionStorage.clear();
+  // The link tests start on the link flow; "Plan for both" is the default when nothing is remembered.
+  if (bothSaved) sessionStorage.setItem('ac.meetup.both.v1', JSON.stringify(bothSaved));
   if (session) sessionStorage.setItem('ac.meetup.invite.v1', session);
   if (stored) localStorage.setItem('ac.meetup.mine.v1', JSON.stringify(stored));
   const storage = new MemoryStorage();
@@ -215,5 +217,132 @@ describe('MeetupPage', () => {
     await Promise.all([slow, fast]);
     await settle(fixture);
     expect(el.textContent).not.toContain('Showing');    // the newer search (no match in Feb) is what is shown
+  });
+});
+
+describe('MeetupPage: plan for both on this phone', () => {
+  const none = async () => ({ v: 1, rows: [] });
+  const set = (el: HTMLElement, sel: string, v: string, ev = 'input') => {
+    const i = q(el, sel) as HTMLInputElement;
+    i.value = v; i.dispatchEvent(new Event(ev, { bubbles: true }));
+  };
+  async function fillBoth(f: Awaited<ReturnType<typeof render>>, h1 = 'YUL', h2 = 'YYZ') {
+    set(f.el, '[data-both-home="1"]', h1);
+    set(f.el, '[data-both-home="2"]', h2);
+    set(f.el, '[data-meet-from]', '2027-01-11', 'change');
+    set(f.el, '[data-meet-to]', '2027-01-25', 'change');
+    set(f.el, '[data-meet-stops]', '0', 'change');
+    await settle(f.fixture);
+  }
+
+  it('is the default: two people, name optional, home and a discount radio each; the link flow is one tap away', async () => {
+    const { el } = await render(null, null, {}, null, none, null);
+    expect(q(el, '[data-meet-mode=both]').getAttribute('aria-pressed')).toBe('true');
+    expect(q(el, '[data-meet-mode=link]').textContent).toContain('Or send an invite link');
+    expect(q(el, '[data-both-form]')).toBeTruthy();
+    expect(el.querySelector('[data-meet-form]')).toBeNull();
+    expect(el.querySelectorAll('[data-person]')).toHaveLength(2);
+    expect(q(el, '[data-person="1"]').textContent).toContain('Me (this phone)');
+    expect(q(el, '[data-both-me-note]').textContent).toContain('only this person');
+    expect(q(el, '[data-both-airline="2TS"]').getAttribute('type')).toBe('radio');
+    expect(q(el, '[data-both-submit]').textContent).toContain('Find where we can meet');
+    expect((q(el, '[data-both-submit]') as HTMLButtonElement).disabled).toBe(true);   // the other home is still empty
+  });
+
+  it('runs the same matching on this phone with no link, and shows the shared places', async () => {
+    const f = await render(null, null, {}, null, none, null);
+    await fillBoth(f);
+    expect((q(f.el, '[data-both-submit]') as HTMLButtonElement).disabled).toBe(false);
+    q(f.el, '[data-both-submit]').click();
+    await settle(f.fixture);
+    const dests = [...f.el.querySelectorAll('[data-meet-card]')].map(c => c.getAttribute('data-dest'));
+    expect(dests).toContain('LIS');
+    expect(f.el.querySelector('[data-meet-link]')).toBeNull();
+    expect(sessionStorage.getItem('ac.meetup.invite.v1')).toBeNull();
+    expect(q(f.el, '[data-meet-summary]').textContent).toContain('You: YUL');
+  });
+
+  it('uses the names in the results and says Add to trips saves only my side', async () => {
+    const f = await render(null, null, {}, null, none, null);
+    set(f.el, '[data-both-name="1"]', 'Alex');
+    set(f.el, '[data-both-name="2"]', 'Sam');
+    await fillBoth(f);
+    q(f.el, '[data-both-submit]').click();
+    await settle(f.fixture);
+    expect(q(f.el, '[data-meet-summary]').textContent).toContain('Alex (you): YUL');
+    expect(q(f.el, '[data-meet-summary]').textContent).toContain('Sam: YYZ');
+    f.fixture.componentRef.setInput('to', 'LIS');
+    f.fixture.detectChanges();
+    await settle(f.fixture);
+    const w = q(f.el, '[data-meet-window]');
+    expect(w.querySelector('[data-col=you]')!.textContent).toContain('Alex (you)');
+    expect(w.querySelector('[data-col=them]')!.textContent).toContain('Sam');
+    expect(q(w, '[data-meet-added-note]').textContent).toContain('for Alex only');
+    expect(w.querySelector('[data-col=you]')!.textContent).toContain('AC880');
+    const trips = TestBed.inject(TripsService);
+    const before = trips.file().trips.length;
+    q(w, '[data-add-trip]').click();
+    expect(trips.file().trips.length).toBe(before + 1);
+    expect(trips.file().trips.at(-1)!.homeAirport).toBe('YUL');   // only the phone owner's side
+  });
+
+  it('each person has their own single discount: an Air Transat side loads its rows, Air Canada stays separate', async () => {
+    const rows = { v: 1, rows: [{ from: 'YUL', to: 'FAO', days: '1234567', validFrom: '2027-01-01', validTo: '2027-03-31', source: 'https://example.com/x', checked: '2026-12-17', confidence: 'pattern' }] };
+    const fetched = vi.fn(async () => rows);
+    const f = await render(null, null, {}, null, fetched, null);
+    await fillBoth(f, 'YUL', 'YYZ');
+    (q(f.el, '[data-both-airline="1TS"]') as HTMLInputElement).click();
+    await settle(f.fixture);
+    expect((q(f.el, '[data-both-airline="1AC"]') as HTMLInputElement).checked).toBe(false);
+    expect((q(f.el, '[data-both-airline="2AC"]') as HTMLInputElement).checked).toBe(true);
+    q(f.el, '[data-both-submit]').click();
+    await settle(f.fixture);
+    expect(fetched).toHaveBeenCalledTimes(1);   // Air Transat rows load only because one side uses them
+    expect(q(f.el, '[data-meet-summary]').textContent).toContain('You: YUL');
+  });
+
+  it('survives a reload in this tab (names, homes, discounts, dates), and Change the details returns to the form', async () => {
+    const f = await render(null, null, {}, null, none, null);
+    set(f.el, '[data-both-name="2"]', 'Sam');
+    await fillBoth(f);
+    (q(f.el, '[data-both-airline="2TS"]') as HTMLInputElement).click();
+    await settle(f.fixture);
+    const saved = JSON.parse(sessionStorage.getItem('ac.meetup.both.v1')!);
+    TestBed.resetTestingModule();
+    const again = await render(null, null, {}, null, none, saved);
+    expect((q(again.el, '[data-both-home="1"]') as HTMLInputElement).value).toBe('YUL');
+    expect((q(again.el, '[data-both-home="2"]') as HTMLInputElement).value).toBe('YYZ');
+    expect((q(again.el, '[data-both-name="2"]') as HTMLInputElement).value).toBe('Sam');
+    expect((q(again.el, '[data-both-airline="2TS"]') as HTMLInputElement).checked).toBe(true);
+    expect((q(again.el, '[data-meet-from]') as HTMLInputElement).value).toBe('2027-01-11');
+    q(again.el, '[data-both-submit]').click();
+    await settle(again.fixture);
+    q(again.el, '[data-meet-edit]').click();
+    await settle(again.fixture);
+    expect(q(again.el, '[data-both-form]')).toBeTruthy();
+    expect((q(again.el, '[data-both-home="2"]') as HTMLInputElement).value).toBe('YYZ');
+  });
+
+  it('switching to the link flow shows the existing form, and a bad home blocks the search', async () => {
+    const f = await render(null, null, {}, null, none, null);
+    set(f.el, '[data-both-home="2"]', 'Y');
+    await settle(f.fixture);
+    expect(q(f.el, '[data-person="2"]').textContent).toContain('three-letter');
+    expect((q(f.el, '[data-both-submit]') as HTMLButtonElement).disabled).toBe(true);
+    q(f.el, '[data-meet-mode=link]').click();
+    await settle(f.fixture);
+    expect(q(f.el, '[data-meet-form]')).toBeTruthy();
+    expect(f.el.querySelector('[data-both-form]')).toBeNull();
+  });
+
+  it('is in French, with the no-break space before the colon', async () => {
+    setLocale('fr');
+    const f = await render(null, null, {}, null, none, null);
+    expect(q(f.el, '[data-meet-mode=both]').textContent).toContain('Planifier pour les deux sur ce téléphone');
+    expect(q(f.el, '[data-both-sub]').textContent).toContain('chiffré\u00a0:');
+    await fillBoth(f);
+    q(f.el, '[data-both-submit]').click();
+    await settle(f.fixture);
+    expect(q(f.el, '[data-meet-summary]').textContent).toContain('Vous\u00a0: YUL');
   });
 });

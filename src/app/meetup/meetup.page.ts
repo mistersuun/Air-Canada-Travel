@@ -24,12 +24,16 @@ import { buildMeetLink, looksLikeMeetLink, parseMeetFragment, type MeetPayload }
 import { mt } from './meetup-text';
 
 type Phase = 'form' | 'invite' | 'results';
+type Mode = 'both' | 'link';
 const STORE_KEY = 'ac.meetup.mine.v1';
 const HOME_HHMM = '22:00';
 
 /** The invite link and the two sides survive a reload in this tab only (sessionStorage), never across sessions. */
 const INVITE_KEY = 'ac.meetup.invite.v1';
 const SIDES_KEY = 'ac.meetup.sides.v1';
+/** Plan-for-both form (mode, both people, names): this tab only, never sent anywhere. */
+const BOTH_KEY = 'ac.meetup.both.v1';
+interface BothSaved { mode?: unknown; mine?: unknown; other?: unknown; names?: unknown }
 function readSession<T>(key: string): T | null {
   try { return JSON.parse(globalThis.sessionStorage?.getItem(key) ?? 'null') as T | null; } catch { return null; }
 }
@@ -41,6 +45,17 @@ let tsCache: Promise<readonly TransatRow[]> | null = null;
 
 function readStored(): unknown {
   try { return JSON.parse(globalThis.localStorage?.getItem(STORE_KEY) ?? 'null'); } catch { return null; }
+}
+/** A side from storage while a form is being filled in: the home may be partial or empty, the rest must be sound. */
+function looseSide(raw: unknown, fallback: MeetSide): MeetSide {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const home = typeof rec['home'] === 'string' ? rec['home'].toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) : fallback.home;
+  const ok = sanitizeSide({ ...rec, home: 'YUL' });
+  return ok ? { ...ok, home } : { ...fallback, home };
+}
+function cleanName(v: unknown): string {
+  // eslint-disable-next-line no-control-regex
+  return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) : '';
 }
 function writeStored(s: MeetSide): void {
   try { globalThis.localStorage?.setItem(STORE_KEY, JSON.stringify(s)); } catch { /* storage unavailable: fine */ }
@@ -92,15 +107,25 @@ function writeStored(s: MeetSide): void {
             @if (canAdd(w)) {
               <button type="button" class="ui-btn ui-btn--dark add" (click)="addToTrips(d, w)" data-add-trip
                       [attr.aria-label]="mt('meetup.addTripAria', { range: range(w), place: place(d.dest) })">{{ mt('meetup.addTrip') }}</button>
-              <p class="ui-sub small">{{ mt('meetup.addedNote') }}</p>
+              <p class="ui-sub small" data-meet-added-note>{{ both() ? mt('meetup.addedNoteBoth', { who: names()[0] || mt('meetup.whoYou') }) : mt('meetup.addedNote') }}</p>
             }
           </section>
         }
       } @else {
         <h1 class="ttl" tabindex="-1" data-meet-title>{{ mt('meetup.title') }}</h1>
         @if (phase() === 'form') {
-          <p class="ui-sub">{{ mt('meetup.sub') }}</p>
-          <p class="ui-sub small">{{ mt('meetup.how') }}</p>
+          @if (!incoming()) {
+            <div class="modes" role="group" [attr.aria-label]="mt('meetup.mode.aria')">
+              <button type="button" class="mode" [class.on]="mode() === 'both'" [attr.aria-pressed]="mode() === 'both'" (click)="setMode('both')" data-meet-mode="both">{{ mt('meetup.mode.both') }}</button>
+              <button type="button" class="mode" [class.on]="mode() === 'link'" [attr.aria-pressed]="mode() === 'link'" (click)="setMode('link')" data-meet-mode="link">{{ mt('meetup.mode.link') }}</button>
+            </div>
+          }
+          @if (both()) {
+            <p class="ui-sub" data-both-sub>{{ mt('meetup.bothSub') }}</p>
+          } @else {
+            <p class="ui-sub">{{ mt('meetup.sub') }}</p>
+            <p class="ui-sub small">{{ mt('meetup.how') }}</p>
+          }
           @if (bad(); as b) { <p class="err" role="alert" data-meet-bad>{{ b === 'old' ? mt('meetup.badLinkOld') : mt('meetup.badLink') }}</p> }
           @if (incoming(); as inc) {
             <section class="ui-card inv" data-meet-invited>
@@ -108,6 +133,41 @@ function writeStored(s: MeetSide): void {
               <p class="ui-sub tn">{{ mt('meetup.theirSide', { home: inc.a.home, from: day(inc.a.from), to: day(inc.a.to), airlines: airlines(inc.a) }) }}</p>
             </section>
           }
+          @if (both()) {
+            <form class="form-both" (submit)="submitBoth($event)" novalidate data-both-form>
+              @for (n of persons; track n) {
+                <section class="ui-card form" [attr.data-person]="n" [attr.aria-labelledby]="'mb-h' + n">
+                  <h2 class="ui-h3" [id]="'mb-h' + n">{{ n === 1 ? mt('meetup.p1') : mt('meetup.p2') }}</h2>
+                  @if (n === 1) { <p class="ui-sub small" data-both-me-note>{{ mt('meetup.p1Note') }}</p> }
+                  <label class="fld" [for]="'mb-name' + n">
+                    <span class="lbl">{{ mt('meetup.name') }}</span>
+                    <input [id]="'mb-name' + n" class="inp" type="text" maxlength="24" autocomplete="off" [value]="names()[n - 1]" (input)="setName(n, $event)" [attr.data-both-name]="n">
+                  </label>
+                  <label class="fld" [for]="'mb-home' + n">
+                    <span class="lbl">{{ mt('meetup.home') }}</span>
+                    <input [id]="'mb-home' + n" class="inp tn" type="text" maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false" list="mu-airports"
+                           [value]="sideOf(n).home" (input)="setHomeOf(n, $event)" [attr.aria-describedby]="'mb-home-h' + n" [attr.aria-invalid]="homeErr(n) ? 'true' : null" [attr.data-both-home]="n">
+                    <span class="hint" [id]="'mb-home-h' + n">@if (homeErr(n); as he) { {{ he }} } @else if (noFlights(n)) { {{ mt('meetup.homeNone', { code: sideOf(n).home }) }} } @else { {{ airportName(sideOf(n).home) }} · {{ mt('meetup.homeHint') }} }</span>
+                  </label>
+                  <fieldset class="fld grp">
+                    <legend class="lbl">{{ mt('meetup.discount') }}</legend>
+                    @for (a of carriers; track a) {
+                      <label class="chk" [for]="'mb-al' + n + a">
+                        <input type="radio" [name]="'mb-carrier' + n" [id]="'mb-al' + n + a" [value]="a" [checked]="sideOf(n).carrier === a" (change)="setCarrierOf(n, a)" [attr.data-both-airline]="n + a">
+                        <span>{{ carrierName(a) }}</span>
+                      </label>
+                    }
+                    <span class="hint">{{ mt('meetup.discountHint') }}</span>
+                  </fieldset>
+                </section>
+              }
+              <section class="ui-card form">
+                <h2 class="ui-h3">{{ mt('meetup.when') }}</h2>
+                <ng-container [ngTemplateOutlet]="windowT" />
+                <button type="submit" class="ui-btn ui-btn--dark" [disabled]="!!bothError() || working()" data-both-submit>{{ mt('meetup.findMatches') }}</button>
+              </section>
+            </form>
+          } @else {
           <form class="ui-card form" (submit)="submit($event)" novalidate data-meet-form>
             <h2 class="ui-h3">{{ mt('meetup.mine') }}</h2>
             <label class="fld" for="mu-home">
@@ -127,28 +187,11 @@ function writeStored(s: MeetSide): void {
               }
               <span class="hint">{{ mt('meetup.airlinesHint') }}</span>
             </fieldset>
-            <div class="two">
-              <label class="fld" for="mu-from"><span class="lbl">{{ mt('meetup.from') }}</span>
-                <input id="mu-from" class="inp" type="date" [min]="today()" [value]="mine().from" (change)="setDate('from', $event)" data-meet-from></label>
-              <label class="fld" for="mu-to"><span class="lbl">{{ mt('meetup.to') }}</span>
-                <input id="mu-to" class="inp" type="date" [min]="mine().from" [value]="mine().to" (change)="setDate('to', $event)" data-meet-to></label>
-            </div>
-            @if (datesError()) { <p class="err" role="alert">{{ mt('meetup.datesBad') }}</p> }
-            @if (windowCut()) { <p class="hint">{{ mt('meetup.windowCut', { n: maxDays }) }}</p> }
-            <div class="two">
-              <label class="fld" for="mu-min"><span class="lbl">{{ mt('meetup.minNights') }}</span>
-                <input id="mu-min" class="inp tn" type="number" inputmode="numeric" min="1" [max]="maxNightsCap" [value]="mine().minNights" (change)="setNights('minNights', $event)" data-meet-min></label>
-              <label class="fld" for="mu-max"><span class="lbl">{{ mt('meetup.maxNights') }}</span>
-                <input id="mu-max" class="inp tn" type="number" inputmode="numeric" min="1" [max]="maxNightsCap" [value]="mine().maxNights" (change)="setNights('maxNights', $event)" data-meet-max></label>
-            </div>
-            <label class="fld" for="mu-stops"><span class="lbl">{{ mt('meetup.stops') }}</span>
-              <select id="mu-stops" class="inp" (change)="setStops($event)" data-meet-stops>
-                <option value="0" [selected]="mine().maxStops === 0">{{ mt('meetup.stops0') }}</option>
-                <option value="1" [selected]="mine().maxStops === 1">{{ mt('meetup.stops1') }}</option>
-              </select></label>
+            <ng-container [ngTemplateOutlet]="windowT" />
             @if (linkFailed()) { <p class="err" role="alert" data-meet-link-error>{{ mt('meetup.linkError') }}</p> }
             <button type="submit" class="ui-btn ui-btn--dark" [disabled]="!!formError() || working()" data-meet-submit>{{ incoming() ? mt('meetup.findMatches') : mt('meetup.makeInvite') }}</button>
           </form>
+          }
         }
 
         @if (phase() === 'invite') {
@@ -176,7 +219,7 @@ function writeStored(s: MeetSide): void {
 
         @if (phase() === 'results') {
           @if (sides(); as s) {
-            <p class="ui-sub tn" data-meet-summary>{{ mt('meetup.summary', { mine: sideText(mySide()), theirs: sideText(theirSide()) }) }}</p>
+            <p class="ui-sub tn" data-meet-summary>{{ both() ? mt('meetup.summaryBoth', { me: meLabel(), other: otherLabel(), mine: sideText(mySide()), theirs: sideText(theirSide()) }) : mt('meetup.summary', { mine: sideText(mySide()), theirs: sideText(theirSide()) }) }}</p>
           }
           @if (link() && me() === 'b') {
             <section class="ui-card" data-meet-reply-card>
@@ -224,10 +267,32 @@ function writeStored(s: MeetSide): void {
             }
           }
           <p class="hint" role="note" data-meet-eligibility>{{ mt('meetup.eligibility') }}</p>
-          <button type="button" class="ui-btn ui-btn--ghost" (click)="editMine()" data-meet-edit>{{ mt('meetup.editMine') }}</button>
+          <button type="button" class="ui-btn ui-btn--ghost" (click)="editMine()" data-meet-edit>{{ both() ? mt('meetup.editBoth') : mt('meetup.editMine') }}</button>
         }
       }
     </div>
+
+    <ng-template #windowT>
+      <div class="two">
+        <label class="fld" for="mu-from"><span class="lbl">{{ mt('meetup.from') }}</span>
+          <input id="mu-from" class="inp" type="date" [min]="today()" [value]="mine().from" (change)="setDate('from', $event)" data-meet-from></label>
+        <label class="fld" for="mu-to"><span class="lbl">{{ mt('meetup.to') }}</span>
+          <input id="mu-to" class="inp" type="date" [min]="mine().from" [value]="mine().to" (change)="setDate('to', $event)" data-meet-to></label>
+      </div>
+      @if (datesError()) { <p class="err" role="alert">{{ mt('meetup.datesBad') }}</p> }
+      @if (windowCut()) { <p class="hint">{{ mt('meetup.windowCut', { n: maxDays }) }}</p> }
+      <div class="two">
+        <label class="fld" for="mu-min"><span class="lbl">{{ mt('meetup.minNights') }}</span>
+          <input id="mu-min" class="inp tn" type="number" inputmode="numeric" min="1" [max]="maxNightsCap" [value]="mine().minNights" (change)="setNights('minNights', $event)" data-meet-min></label>
+        <label class="fld" for="mu-max"><span class="lbl">{{ mt('meetup.maxNights') }}</span>
+          <input id="mu-max" class="inp tn" type="number" inputmode="numeric" min="1" [max]="maxNightsCap" [value]="mine().maxNights" (change)="setNights('maxNights', $event)" data-meet-max></label>
+      </div>
+      <label class="fld" for="mu-stops"><span class="lbl">{{ mt('meetup.stops') }}</span>
+        <select id="mu-stops" class="inp" (change)="setStops($event)" data-meet-stops>
+          <option value="0" [selected]="mine().maxStops === 0">{{ mt('meetup.stops0') }}</option>
+          <option value="1" [selected]="mine().maxStops === 1">{{ mt('meetup.stops1') }}</option>
+        </select></label>
+    </ng-template>
 
     <ng-template #tripT let-o>
       @for (l of o.legs; track $index) {
@@ -279,6 +344,11 @@ function writeStored(s: MeetSide): void {
     .trips li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 12px; background: var(--fill); }
     .trips li[data-conf='day'], .trips li[data-conf='season'] { border: 1px dashed var(--ink-3); }
     .leg { overflow-wrap: anywhere; }
+    .modes { display: grid; gap: 8px; }
+    .mode { min-height: 44px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+    .mode.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+    .mode:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .form-both { display: grid; gap: 12px; }
   `],
 })
 export class MeetupPage {
@@ -321,6 +391,20 @@ export class MeetupPage {
   protected readonly me = signal<'a' | 'b'>('a');
   protected readonly mine = signal<MeetSide>(this.initialSide());
 
+  // ── Plan for both on this phone ───────────────────────────────────────────
+  /** 'both': one person enters both travellers and nothing is sent; 'link': the invite-link flow. */
+  protected readonly mode = signal<Mode>('both');
+  protected readonly both = computed(() => this.mode() === 'both' && !this.incoming());
+  protected readonly persons = [1, 2] as const;
+  /** The other traveller: home, discount. Dates, nights and connections are shared with `mine`. */
+  protected readonly other = signal<MeetSide>({ ...this.initialSide(), home: '', carrier: 'AC' });
+  protected readonly names = signal<readonly [string, string]>(['', '']);
+  private readonly noFl1 = computed(() => this.noFlightsFor(this.mine().home, this.mine().carrier));
+  private readonly noFl2 = computed(() => this.noFlightsFor(this.other().home, this.other().carrier));
+  protected readonly bothError = computed(() => !/^[A-Z]{3}$/.test(this.mine().home) || !/^[A-Z]{3}$/.test(this.other().home) || this.datesError());
+  protected readonly meLabel = computed(() => (this.both() && this.names()[0] ? mt('meetup.youNamed', { name: this.names()[0] }) : mt('meetup.you')));
+  protected readonly otherLabel = computed(() => (this.both() && this.names()[1]) || mt('meetup.them'));
+
   protected readonly mySide = computed(() => { const s = this.sides(); return s ? (this.me() === 'a' ? s.a : s.b) : this.mine(); });
   protected readonly theirSide = computed(() => { const s = this.sides(); return s ? (this.me() === 'a' ? s.b : s.a) : this.mine(); });
   protected readonly detail = computed<MeetDest | null>(() => {
@@ -339,8 +423,12 @@ export class MeetupPage {
   constructor() {
     // Read the fragment now: the app rewrites the URL (and may drop it) on its first navigation.
     const frag = inject(ActivatedRoute).snapshot.fragment ?? inject(PlatformLocation).hash.replace(/^#/, '');
-    if (frag) void this.open(frag);
+    if (frag) { this.mode.set('link'); void this.open(frag); }
     else this.restore();
+    effect(() => {
+      const saved = { mode: this.mode(), mine: this.mine(), other: this.other(), names: this.names() };
+      if (!untracked(() => this.incoming())) writeSession(BOTH_KEY, saved);
+    });
     // Focus moves to the new phase's heading, so a screen reader hears where it landed (not on the first load).
     let first = true;
     effect(() => {
@@ -352,9 +440,17 @@ export class MeetupPage {
 
   /** After a reload without a fragment: the invite link made in this tab, or the last results when a destination is open. */
   private restore(): void {
+    const sv = readSession<BothSaved>(BOTH_KEY);
+    if (sv) {
+      if (sv.mode === 'link') this.mode.set('link');
+      if (sv.mine) this.mine.set(looseSide(sv.mine, this.mine()));
+      if (sv.other) this.other.set(looseSide(sv.other, this.other()));
+      if (Array.isArray(sv.names)) this.names.set([cleanName(sv.names[0]), cleanName(sv.names[1])]);
+    }
     const inv = readSession<{ link: string }>(INVITE_KEY);
     if (inv && typeof inv.link === 'string' && looksLikeMeetLink(inv.link)) {
       this.me.set('a');
+      this.mode.set('link');
       this.link.set(inv.link);
       this.phase.set('invite');
       return;
@@ -399,6 +495,32 @@ export class MeetupPage {
   private hasFlightsFrom(code: string): boolean {
     // Air Canada flies from every airport in the schedules; Air Transat rows only load on demand, so a TS-only home is not flagged.
     return reachSet({ ...this.mine(), home: code, carrier: 'AC', maxStops: 0 }, [], 'to').size > 0 || this.mine().carrier === 'TS';
+  }
+  protected setMode(m: Mode): void {
+    this.mode.set(m);
+  }
+  protected sideOf(n: number): MeetSide {
+    return n === 1 ? this.mine() : this.other();
+  }
+  protected setName(n: number, e: Event): void {
+    const v = cleanName((e.target as HTMLInputElement).value);
+    this.names.update(a => (n === 1 ? [v, a[1]] : [a[0], v]));
+  }
+  protected setHomeOf(n: number, e: Event): void {
+    const v = (e.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    (n === 1 ? this.mine : this.other).update(m => ({ ...m, home: v }));
+  }
+  protected setCarrierOf(n: number, c: Carrier): void {
+    (n === 1 ? this.mine : this.other).update(m => ({ ...m, carrier: c }));
+  }
+  protected homeErr(n: number): string | null {
+    return /^[A-Z]{3}$/.test(this.sideOf(n).home) ? null : mt('meetup.homeBad');
+  }
+  protected noFlights(n: number): boolean {
+    return n === 1 ? this.noFl1() : this.noFl2();
+  }
+  private noFlightsFor(home: string, carrier: Carrier): boolean {
+    return /^[A-Z]{3}$/.test(home) && carrier !== 'TS' && reachSet({ ...this.mine(), home, carrier: 'AC', maxStops: 0 }, [], 'to').size === 0;
   }
   protected setCarrier(c: Carrier): void {
     this.mine.update(m => ({ ...m, carrier: c }));
@@ -449,6 +571,21 @@ export class MeetupPage {
       // crypto.subtle is missing on an insecure origin: say so rather than do nothing.
       this.linkFailed.set(true);
     }
+  }
+
+  /** Both travellers on this phone: no link, nothing encrypted or sent. The first person is "me" (Add to trips). */
+  protected async submitBoth(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.working() || this.bothError()) return;
+    const m = this.mine();
+    const a = sanitizeSide(m);
+    const b = sanitizeSide({ ...this.other(), from: m.from, to: m.to, minNights: m.minNights, maxNights: m.maxNights, maxStops: m.maxStops });
+    if (!a || !b) return;
+    writeStored(a);
+    this.me.set('a');
+    this.link.set('');
+    writeSession(INVITE_KEY, null);
+    await this.show(a, b);
   }
 
   protected async useReply(): Promise<void> {
@@ -616,8 +753,8 @@ export class MeetupPage {
     const mineA = this.me() === 'a';
     const mineSide = this.mySide(), theirs = this.theirSide();
     return [
-      { who: 'you', title: mt('meetup.you'), home: mineSide.home, part: mineA ? w.a : w.b },
-      { who: 'them', title: mt('meetup.them'), home: theirs.home, part: mineA ? w.b : w.a },
+      { who: 'you', title: this.meLabel(), home: mineSide.home, part: mineA ? w.a : w.b },
+      { who: 'them', title: this.otherLabel(), home: theirs.home, part: mineA ? w.b : w.a },
     ];
   }
 }

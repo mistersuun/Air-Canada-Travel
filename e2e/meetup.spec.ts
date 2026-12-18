@@ -12,6 +12,9 @@ test.use({ viewport: PHONE });
 const real = (problems: string[]): string[] => problems.filter(p => !p.includes('Failed to load resource'));
 
 async function fillSide(page: Page, home: string) {
+  // "Plan for both on this phone" is the default; the invite-link flow is one tap away (an opened invite goes straight to it).
+  const toggle = page.locator('[data-meet-mode=link]');
+  if (await toggle.isVisible()) await toggle.click();
   await page.fill('[data-meet-home]', home);
   await page.fill('[data-meet-from]', '2027-01-11');
   await page.fill('[data-meet-to]', '2027-01-31');
@@ -115,4 +118,55 @@ test('two Air Transat people: the timed flights are listed, with the non-affilia
   await expect(b.locator('[data-col=them]').first()).toContainText('TS456');
   await expect(b.locator('[data-meet-window]').first()).toContainText('Air Transat');
   expect(real(problems)).toEqual([]);
+});
+
+async function fillBoth(page: Page, h1: string, h2: string) {
+  await page.fill('[data-both-home="1"]', h1);
+  await page.fill('[data-both-home="2"]', h2);
+  await page.fill('[data-meet-from]', '2027-01-11');
+  await page.fill('[data-meet-to]', '2027-01-31');
+  await page.fill('[data-meet-min]', '2');
+  await page.fill('[data-meet-max]', '7');
+  await page.selectOption('[data-meet-stops]', '0');
+}
+
+test('plan for both on this phone: no link, shared places, names, reload keeps the form, add to trips is my side only', async ({ page }) => {
+  const problems = await watchErrors(page);
+  await page.goto('/meetup');
+  await expect(page.locator('[data-meet-mode=both]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-both-form]')).toBeVisible();
+  await page.fill('[data-both-name="1"]', 'Alex');
+  await page.fill('[data-both-name="2"]', 'Sam');
+  await fillBoth(page, 'YUL', 'YYZ');
+  // The form survives a reload in this tab.
+  await page.reload();
+  await expect(page.locator('[data-both-home="2"]')).toHaveValue('YYZ');
+  await expect(page.locator('[data-both-name="1"]')).toHaveValue('Alex');
+  await page.click('[data-both-submit]');
+  const first = page.locator('[data-meet-card]').first();
+  await expect(first).toBeVisible();
+  await expect(page.locator('[data-meet-link]')).toHaveCount(0);
+  await expect(page.locator('[data-meet-summary]')).toContainText('Alex (you): YUL');
+  await expect(page.locator('[data-meet-summary]')).toContainText('Sam: YYZ');
+  await first.click();
+  const cols = page.locator('[data-meet-window]').first().locator('[data-col]');
+  await expect(cols).toHaveCount(2);
+  await expect(cols.nth(0)).toContainText('Alex (you)');
+  await expect(page.locator('[data-meet-added-note]').first()).toContainText('for Alex only');
+  const boxes = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
+  expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);   // stacked at 375px
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.locator('[data-add-trip]').first().click();
+  await expect(page).toHaveURL(/\/trips\//);
+  expect(real(problems)).toEqual([]);
+});
+
+test('plan for both in French', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL', language: 'fr' })));
+  await page.goto('/meetup');
+  await expect(page.locator('[data-meet-mode=both]')).toContainText('Planifier pour les deux sur ce téléphone');
+  await fillBoth(page, 'YUL', 'YYZ');
+  await page.click('[data-both-submit]');
+  await expect(page.locator('[data-meet-card]').first()).toBeVisible();
+  await expect(page.locator('[data-meet-summary]')).toContainText('Vous\u00a0: YUL');
 });

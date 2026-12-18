@@ -38,6 +38,39 @@ export const TRANSAT_EN = {
   'settings.benefitsHint': 'One airline at a time: searches, results and Meet up use only this airline. Air Canada and Air Transat flights are never combined in one trip.', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
+  'planner.transat.cal.title': 'Air Transat calendar', // i18n-ignore
+  'planner.transat.cal.sub': 'Days Air Transat flies from {hub}. Your discount is Air Transat, so Air Canada flights are not shown.', // i18n-ignore
+  'planner.transat.cal.loading': 'Loading Air Transat flights…', // i18n-ignore
+  'planner.transat.cal.error': 'Air Transat flights could not be loaded.', // i18n-ignore
+  'planner.transat.cal.none': 'Air Transat lists no flights between {hub} and {place}.', // i18n-ignore
+  'planner.transat.cal.noneAny': 'Air Transat lists no flights from {hub}.', // i18n-ignore
+  'planner.transat.cal.out': 'From {hub}', // i18n-ignore
+  'planner.transat.cal.home': 'To {hub}', // i18n-ignore
+  'planner.transat.cal.dirAria': 'Direction', // i18n-ignore
+  'planner.transat.cal.dayFlies': 'Flies this day · times not published', // i18n-ignore
+  'planner.transat.cal.noteDays': 'Days not published, check airtransat.com', // i18n-ignore
+  'planner.transat.cal.noFlight': 'No Air Transat flight listed this day', // i18n-ignore
+  'planner.transat.cal.legend': 'Legend', // i18n-ignore
+  'planner.transat.cal.legDot': 'Air Transat flies this day', // i18n-ignore
+  'planner.transat.cal.legNone': 'No dot: no flight listed, or days not published (open the day to see)', // i18n-ignore
+  'planner.transat.cal.dayAriaFlies': '{date}: Air Transat flies', // i18n-ignore
+  'planner.transat.cal.dayAriaNone': '{date}: no Air Transat flight listed', // i18n-ignore
+  'planner.transat.cal.dayAriaSeason': '{date}: season only, days not published', // i18n-ignore
+  'planner.transat.cal.pickDay': 'Pick a day to see its Air Transat flights', // i18n-ignore
+  'planner.transat.reach.title': 'Air Transat flights near {place}', // i18n-ignore
+  'planner.transat.reach.sub': 'Nonstops from {hub}. Only Air Transat is shown: your discount is Air Transat.', // i18n-ignore
+  'planner.transat.reach.km': '{km} km from {place}', // i18n-ignore
+  'planner.transat.reach.onDate': 'Flies on {date}', // i18n-ignore
+  'planner.transat.reach.notOnDate': 'Not on {date} · flies {days}', // i18n-ignore
+  'planner.transat.reach.seasonOnly': 'Season only · days not published', // i18n-ignore
+  'planner.transat.reach.none': 'Air Transat lists no nonstop from {hub} to an airport within {km} km of {place} on {date}.', // i18n-ignore
+  'planner.transat.reach.noneAny': 'Air Transat lists no nonstop from {hub} to an airport within {km} km of {place}.', // i18n-ignore
+  'planner.transat.reach.other': 'Other days and seasons', // i18n-ignore
+  'planner.transat.trip.add': 'Add to trips', // i18n-ignore
+  'planner.transat.trip.added': 'Added to your trips', // i18n-ignore
+  'planner.transat.leg.note': 'Air Transat flight from public pages, local times. Changes to it are not tracked here.', // i18n-ignore
+  'planner.transat.status': 'Check your flight on airtransat.com', // i18n-ignore
+  'planner.transat.acOnly': 'This page shows Air Canada flights only. Your discount is Air Transat.', // i18n-ignore
 } as const;
 
 export type TransatKey = keyof typeof TRANSAT_EN;
@@ -74,6 +107,39 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'settings.benefitsHint': 'Un seul transporteur à la fois : les recherches, les résultats et Rencontre n’utilisent que ce transporteur. Les vols d’Air Canada et d’Air Transat ne sont jamais combinés dans un même voyage.', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
+  'planner.transat.cal.title': 'Calendrier d’Air Transat', // i18n-ignore
+  'planner.transat.cal.sub': 'Jours où Air Transat vole depuis {hub}. Votre rabais est Air Transat; les vols d’Air Canada ne sont donc pas affichés.', // i18n-ignore
+  'planner.transat.cal.loading': 'Chargement des vols d’Air Transat…', // i18n-ignore
+  'planner.transat.cal.error': 'Impossible de charger les vols d’Air Transat.', // i18n-ignore
+  'planner.transat.cal.none': 'Air Transat n’indique aucun vol entre {hub} et {place}.', // i18n-ignore
+  'planner.transat.cal.noneAny': 'Air Transat n’indique aucun vol depuis {hub}.', // i18n-ignore
+  'planner.transat.cal.out': 'Depuis {hub}', // i18n-ignore
+  'planner.transat.cal.home': 'Vers {hub}', // i18n-ignore
+  'planner.transat.cal.dirAria': 'Direction', // i18n-ignore
+  'planner.transat.cal.dayFlies': 'Vol offert ce jour · heures non publiées', // i18n-ignore
+  'planner.transat.cal.noteDays': 'Jours non publiés, vérifiez airtransat.com', // i18n-ignore
+  'planner.transat.cal.noFlight': 'Aucun vol d’Air Transat indiqué ce jour', // i18n-ignore
+  'planner.transat.cal.legend': 'Légende', // i18n-ignore
+  'planner.transat.cal.legDot': 'Air Transat vole ce jour', // i18n-ignore
+  'planner.transat.cal.legNone': 'Pas de point : aucun vol indiqué, ou jours non publiés (ouvrez le jour pour voir)', // i18n-ignore
+  'planner.transat.cal.dayAriaFlies': '{date} : Air Transat vole', // i18n-ignore
+  'planner.transat.cal.dayAriaNone': '{date} : aucun vol d’Air Transat indiqué', // i18n-ignore
+  'planner.transat.cal.dayAriaSeason': '{date} : saison seulement, jours non publiés', // i18n-ignore
+  'planner.transat.cal.pickDay': 'Choisissez un jour pour voir ses vols d’Air Transat', // i18n-ignore
+  'planner.transat.reach.title': 'Vols d’Air Transat près de {place}', // i18n-ignore
+  'planner.transat.reach.sub': 'Vols directs depuis {hub}. Seul Air Transat est affiché : votre rabais est Air Transat.', // i18n-ignore
+  'planner.transat.reach.km': '{km} km de {place}', // i18n-ignore
+  'planner.transat.reach.onDate': 'Vol offert le {date}', // i18n-ignore
+  'planner.transat.reach.notOnDate': 'Pas le {date} · vol offert {days}', // i18n-ignore
+  'planner.transat.reach.seasonOnly': 'Saison seulement · jours non publiés', // i18n-ignore
+  'planner.transat.reach.none': 'Air Transat n’indique aucun vol direct depuis {hub} vers un aéroport à moins de {km} km de {place} le {date}.', // i18n-ignore
+  'planner.transat.reach.noneAny': 'Air Transat n’indique aucun vol direct depuis {hub} vers un aéroport à moins de {km} km de {place}.', // i18n-ignore
+  'planner.transat.reach.other': 'Autres jours et saisons', // i18n-ignore
+  'planner.transat.trip.add': 'Ajouter aux voyages', // i18n-ignore
+  'planner.transat.trip.added': 'Ajouté à vos voyages', // i18n-ignore
+  'planner.transat.leg.note': 'Vol d’Air Transat tiré de pages publiques, heures locales. Les changements ne sont pas suivis ici.', // i18n-ignore
+  'planner.transat.status': 'Vérifiez votre vol sur airtransat.com', // i18n-ignore
+  'planner.transat.acOnly': 'Cette page n’affiche que les vols d’Air Canada. Votre rabais est Air Transat.', // i18n-ignore
 };
 
 /** The Air Transat message `key` in the active language. */

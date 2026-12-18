@@ -1,3 +1,6 @@
+import { TRANSAT_SITE } from '../../../planner/transat';
+import { tt } from '../../../planner/transat-text';
+import { isTransatFlight } from '../../../utils/transat-flight';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { t, type MsgKey } from '../../../i18n/t';
@@ -55,7 +58,10 @@ interface BackupRow { key: string; it: Itinerary; title: string; meta: string }
             <app-provenance-tag [value]="f.provenance" />
           </p>
           @if (arrival(); as a) { <p class="ls__fc"><app-forecast-line [code]="a.code" [dateKey]="a.dateKey" /></p> }
-          @if (f.provenance === 'unknown') {
+          @if (isTs()) {
+            <p class="ls__warn ui-sub" data-ts-leg>{{ tt('planner.transat.leg.note') }}
+              <a class="ui-link" [href]="tsUrl" target="_blank" rel="noopener noreferrer">{{ tt('planner.transat.check') }}</a></p>
+          } @else if (f.provenance === 'unknown') {
             @if (routeNote(); as rn) {
               <p class="ls__warn ui-sub" data-route-only>{{ t('trips.leg.routeOnly', { note: rn }) }}
                 <a class="ui-link" [href]="acUrl" target="_blank" rel="noopener">{{ t('trips.leg.openAc') }}</a></p>
@@ -239,6 +245,10 @@ export class LegSheetComponent {
 
   protected readonly leg = computed(() => legById(this.trip(), this.legId()));
   protected readonly acUrl = 'https://www.aircanada.com/';
+  protected readonly tt = tt;
+  protected readonly tsUrl = TRANSAT_SITE;
+  /** An Air Transat flight (saved from an Air Transat result): no Air Canada lookup and no aircanada.com link. */
+  protected readonly isTs = computed(() => this.flight()?.refs.every(r => isTransatFlight(r.flightNumber)) ?? false);
   /** The route network lists every segment on its date: flown (or starting / paused), times not in our data. */
   protected readonly routeNote = computed(() => {
     const f = this.flight();

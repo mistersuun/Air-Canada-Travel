@@ -114,3 +114,122 @@ test.describe('lazy Settings chunk', () => {
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   });
 });
+
+// ── With an Air Transat discount: calendar, Reach, trips (never Air Canada data) ──────────────────────────────────
+
+const TS_PREFS = { hub: 'YUL', benefitAirlines: ['TS'] };
+const tsOn = (page: import('@playwright/test').Page, prefs: object = TS_PREFS) =>
+  page.addInitScript(p => localStorage.setItem('ac.prefs.v1', JSON.stringify(p)), prefs);
+
+test('Air Transat calendar: dots only on its published Saturdays inside the dates, no Air Canada grid, TS legend', async ({ page }) => {
+  const problems = await watchErrors(page);
+  await tsOn(page);
+  await page.goto('/calendar/LPA');
+  await expect(page.locator('[data-transat-calendar]')).toBeVisible();
+  await expect(page.locator('app-cal-month')).toHaveCount(0);
+  // YUL to LPA: timed Saturdays 2026-12-12 to 2027-03-13 (end inferred), then pattern Saturdays 2027-03-20 to 2027-04-04.
+  await expect(page.locator('[data-key="2027-01-09"]')).toHaveAttribute('data-dot', '1');
+  await expect(page.locator('[data-key="2027-01-10"]')).not.toHaveAttribute('data-dot', '1');
+  await expect(page.locator('[data-key="2027-03-13"]')).toHaveAttribute('data-dot', '1');
+  await expect(page.locator('[data-key="2027-03-14"]')).not.toHaveAttribute('data-dot', '1');
+  await expect(page.locator('[data-key="2027-03-20"]')).toHaveAttribute('data-dot', '1');
+  await expect(page.locator('[data-key="2027-04-10"]')).not.toHaveAttribute('data-dot', '1');
+  const dotted = await page.locator('[data-dot]').evaluateAll(els => els.map(e => e.getAttribute('data-key')!));
+  expect(dotted.length).toBeGreaterThan(10);
+  expect(dotted.every(k => new Date(`${k}T00:00:00Z`).getUTCDay() === 6 && k >= '2026-12-20' && k <= '2027-04-04')).toBe(true);
+  await page.locator('[data-key="2027-01-09"]').click();
+  const day = page.locator('[data-ts-day]');
+  await expect(day).toContainText('TS456');
+  await expect(day).toContainText('19:45');
+  await expect(day).toContainText('season end not published');
+  await expect(page.locator('[data-ts-legend]')).toContainText('Air Transat flies this day');
+  await expect(page.locator('[data-ts-legend]')).not.toContainText(/Air Canada|nonstop/);
+  await expect(page.locator('[data-transat-notice]')).toContainText('not affiliated with Air Transat');
+  await page.locator('[data-key="2027-01-10"]').click();
+  await expect(page.locator('[data-ts-noflight]')).toContainText('No Air Transat flight listed this day');
+  expect(real(problems)).toEqual([]);
+});
+
+test('Air Transat calendar: a route-only route has no dots and says the days are not published', async ({ page }) => {
+  await tsOn(page, { hub: 'YQB', benefitAirlines: ['TS'] });
+  await page.goto('/calendar/SJO');
+  await expect(page.locator('[data-transat-calendar] h1')).toContainText('YQB → SJO');
+  await expect(page.locator('[data-dot]')).toHaveCount(0);
+  await page.locator('[data-key="2027-01-12"]').click();
+  await expect(page.locator('[data-ts-route-note]')).toContainText('Days not published, check airtransat.com');
+  await expect(page.locator('[data-ts-flight]')).toHaveCount(0);
+});
+
+test('Air Transat calendar chooser lists only Air Transat destinations from the home airport', async ({ page }) => {
+  await tsOn(page);
+  await page.goto('/calendar');
+  const list = page.locator('[data-ts-list]');
+  await expect(list).toContainText('LPA');
+  await expect(list).toContainText('BCN');
+  await expect(list).toContainText('Tue');
+  await expect(list).not.toContainText('LHR'); // Air Canada flies it, Air Transat does not
+  await list.getByRole('link').filter({ hasText: 'LPA' }).click();
+  await expect(page).toHaveURL(/\/calendar\/LPA/);
+  await expect(page.locator('[data-ts-title]')).toContainText('YUL → LPA');
+});
+
+test('Air Canada discount: the calendar is the Air Canada picker, unchanged', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL' })));
+  await page.goto('/calendar/BCN');
+  await expect(page.locator('app-cal-month').first()).toBeVisible();
+  await expect(page.locator('[data-transat-calendar]')).toHaveCount(0);
+});
+
+test('Air Transat Reach lists only Air Transat nonstops from the home airport, no Air Canada gateways', async ({ page }) => {
+  const problems = await watchErrors(page);
+  await tsOn(page);
+  await page.goto('/reach/gn-3128760?dep=2027-01-09'); // Barcelona; YUL to BCN TS260 flies Tuesdays and Saturdays
+  const reach = page.locator('[data-transat-reach]');
+  await expect(reach).toContainText('Air Transat flights near Barcelona');
+  await expect(reach.locator('[data-ts-on]')).toContainText('TS260');
+  await expect(reach.locator('[data-ts-on]')).toContainText('18:30');
+  await expect(reach).toContainText('Only Air Transat is shown');
+  await expect(page.locator('[data-served], [data-coverage], [data-partner-reach]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /via / })).toHaveCount(0);
+  // A Monday has no Air Transat flight: the page says so instead of falling back to Air Canada.
+  await page.goto('/reach/gn-3128760?dep=2027-01-11');
+  await expect(page.locator('[data-ts-none]')).toContainText('lists no nonstop from YUL');
+  await expect(page.locator('[data-ts-other]')).toContainText('Tue, Sat');
+  expect(real(problems)).toEqual([]);
+});
+
+test('adding an Air Transat result to trips saves its legs, with no aircanada.com link anywhere', async ({ page }) => {
+  const problems = await watchErrors(page);
+  await tsOn(page);
+  await page.goto('/search/YUL/LPA?dep=2027-01-09');
+  const card = page.locator('[data-card]').first();
+  await expect(card).toContainText('TS456');
+  await card.locator('[data-add-trip]').click();
+  await page.goto('/trips');
+  await page.getByRole('link', { name: /Las Palmas|LPA|Gran Canaria/ }).first().click();
+  await expect(page.getByText('TS456').first()).toBeVisible();
+  await page.getByText('TS456').first().click();
+  await expect(page.locator('[data-ts-leg]')).toContainText('Air Transat flight');
+  await expect(page.locator('[data-ts-leg] a')).toHaveAttribute('href', 'https://www.airtransat.com/');
+  expect(await page.locator('a[href*="aircanada.com"]').count()).toBe(0);
+  await expect(page.locator('[data-route-only]')).toHaveCount(0);
+  expect(real(problems)).toEqual([]);
+});
+
+test('Air Canada search results have no "Add to trips" button of their own', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL' })));
+  await page.goto('/search/YUL/BCN?dep=2027-01-09');
+  await expect(page.locator('[data-card]').first()).toBeVisible();
+  await expect(page.locator('[data-add-trip]')).toHaveCount(0);
+});
+
+test('pages that still read Air Canada schedules say so under an Air Transat discount, and only then', async ({ page }) => {
+  await tsOn(page);
+  for (const path of ['/plan/BCN?dep=2027-01-09', '/to/BCN']) {
+    await page.goto(path);
+    await expect(page.locator('[data-ac-only]')).toHaveText('This page shows Air Canada flights only. Your discount is Air Transat.');
+  }
+  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL', benefitAirlines: ['AC'] })));
+  await page.reload();
+  await expect(page.locator('[data-ac-only]')).toHaveCount(0);
+});

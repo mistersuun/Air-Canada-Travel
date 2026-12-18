@@ -16,9 +16,12 @@ import { stripKeys, type DayCount } from '../../planner/round-trip';
 import { DEFAULT_MAX_LEGS, type RouteOptions, type RouteSort } from '../../planner/route-finder';
 import { AppStateService } from '../../state/app-state.service';
 import { PrefsService } from '../../state/prefs.service';
+import { refFromRouteLeg } from '../../planner/transat-days';
+import { startTransatTrip } from '../../trips/transat-trip';
+import { TripsService } from '../../trips/trips.service';
 import { DayCountStripComponent } from '../../ui/day-count-strip.component';
 import { longDayLabel } from '../../ui/format';
-import { planPath, searchPath } from '../../ui/links';
+import { planPath, searchPath, tripPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { airportTz, findDestination } from '../../utils/airports';
 import { formatKm } from '../../utils/geo';
@@ -219,6 +222,9 @@ function idle(fn: () => void): () => void {
                   }
                 </ol>
                 <p class="rc__f tn" data-facts>{{ c.facts }}</p>
+                @if (s.id === 'out' && canAdd(c)) {
+                  <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm rc__add" [disabled]="trips.readOnly()" (click)="addTrip(c)" data-add-trip>{{ tt('planner.transat.trip.add') }}</button>
+                }
               </li>
             }
           </ol>
@@ -278,6 +284,7 @@ function idle(fn: () => void): () => void {
     .stop { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; color: var(--ink-2); }
     .stop.is-night { color: var(--amber-ink); font-weight: 600; }
     .rc__f { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
+    .rc__add { margin-top: 10px; }
     .more { margin-top: 10px; font-size: 13px; min-height: 44px; }
     .longer { margin-top: 14px; }
     .longer__h { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--amber-ink); }
@@ -299,6 +306,7 @@ export class SearchPage {
   private readonly airports = inject(AirportIndexService);
   private readonly partners = inject(PartnersService);
   private readonly transat = inject(TransatService);
+  protected readonly trips = inject(TripsService);
 
   /** Path params (component input binding). */
   readonly orig = input<string>();
@@ -344,6 +352,19 @@ export class SearchPage {
       this.gen++;
       this.cancelSlice?.();
     });
+  }
+
+  /** An Air Transat itinerary (every leg a published Air Transat flight) can be saved to trips; Air Canada results are unchanged. */
+  protected canAdd(c: CardView): boolean {
+    return c.it.legs.length > 0 && c.it.legs.every(l => l.carrier === 'TS' && l.kind === 'published' && !!l.flightNumber);
+  }
+
+  /** Starts a trip from an Air Transat result: its flights are saved as seen, with no Air Canada lookup or link. */
+  protected addTrip(c: CardView): void {
+    const q = this.query();
+    if (!q || !this.canAdd(c) || this.trips.readOnly()) return;
+    const trip = startTransatTrip(this.trips, { fallbackHub: this.state.hub(), out: c.it.legs.map(refFromRouteLeg), ret: q.ret });
+    this.state.flash(tt('planner.transat.trip.added'), { label: t('common.open'), run: () => void this.router.navigate(tripPath(trip.id), { queryParams: this.state.globalParams() }) });
   }
 
   /** Scrolls each strip so its selected day sits in the middle (no page scroll). */

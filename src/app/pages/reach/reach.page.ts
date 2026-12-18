@@ -22,6 +22,8 @@ import { reachPlace } from './reach-place';
 import { reachTitle } from './reach-title';
 import { UpLinkDirective } from '../../ui/up-link.directive';
 import { ThingsCardComponent } from '../../things/things-card.component';
+import { TransatService } from '../../planner/transat.service';
+import { TransatReachComponent } from './transat-reach.component';
 
 type Editing = 'dep' | 'home' | 'hub';
 
@@ -34,7 +36,7 @@ type Editing = 'dep' | 'home' | 'hub';
 @Component({
   selector: 'app-reach-page',
   standalone: true,
-  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent, ThingsCardComponent],
+  imports: [RouterLink, UpLinkDirective, IconComponent, SegComponent, GlassSheetComponent, DestPhotoComponent, ProvenanceTagComponent, ThingsCardComponent, TransatReachComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare reach">
@@ -70,6 +72,13 @@ type Editing = 'dep' | 'home' | 'hub';
             </section>
           }
           @case ('ready') {
+            @if (transat.enabled()) {
+              <div class="ui-card chips" role="group" [attr.aria-label]="t('places.reach.thisSearch')">
+                <button type="button" class="ui-tag ui-tag--neutral chip tn" (click)="edit('dep')" aria-haspopup="dialog">{{ t('places.reach.leave', { date: depLabel() }) }}</button>
+                <button type="button" class="ui-tag ui-tag--neutral chip" (click)="edit('hub')" aria-haspopup="dialog">{{ t('places.reach.from', { hub: p().hub }) }}</button>
+              </div>
+              @if (placeObj(); as po) { <app-transat-reach [place]="po" [hub]="p().hub" [dep]="p().dep" /> }
+            } @else {
             @if (served(); as code) {
               <section class="ui-card empty" role="status" data-served>
                 <h1 class="ui-h3">{{ t('places.reach.flies', { place: placeName() }) }}</h1>
@@ -213,6 +222,7 @@ type Editing = 'dep' | 'home' | 'hub';
               <!-- A served city with a nonstop that day: the ways-there list is hidden, but its Things to do still show. -->
               <app-things-card card [code]="tc" [place]="placeName()" data-reach-things />
             }
+            }
           }
         }
       </div>
@@ -310,6 +320,7 @@ export class ReachPage {
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
   private readonly partners = inject(PartnersService);
+  protected readonly transat = inject(TransatService);
 
   constructor() {
     void inject(GroundTimetableService).ensureLoaded();

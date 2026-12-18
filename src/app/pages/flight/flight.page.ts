@@ -1,3 +1,4 @@
+import { AcOnlyNoteComponent } from '../../ui/ac-only-note.component';
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, input, signal,
   untracked, viewChild,
@@ -63,7 +64,7 @@ export { homeByFor } from '../../planner/round-trip';
 @Component({
   selector: 'app-flight-page',
   standalone: true,
-  imports: [HomeButtonComponent,
+  imports: [AcOnlyNoteComponent, HomeButtonComponent,
     OnTheDayComponent, RouterLink, IconComponent, SegComponent, WeekStripComponent, TicketComponent, OptionRowComponent, ReturnSummaryComponent,
     FactsCardComponent, FunFactCardComponent, LoadNotesComponent, OutcomePromptComponent, GlassSheetComponent, LiveStatusComponent,
   ],
@@ -85,6 +86,7 @@ export { homeByFor } from '../../planner/round-trip';
             </span>
           </div>
           <p class="ctx ui-sub tn">{{ hub() }} → {{ dest() }} · {{ destCity() }}</p>
+          <app-ac-only-note />
 
           <app-week-strip class="strip" [glass]="true" [weekStartKey]="weekStart()" [selectedDateKey]="dateKey()"
                           [todayKey]="state.todayKey()" [coverage]="state.coverage()" [counts]="stripCounts()"

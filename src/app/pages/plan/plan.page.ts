@@ -1,3 +1,4 @@
+import { AcOnlyNoteComponent } from '../../ui/ac-only-note.component';
 import {
   ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
@@ -66,7 +67,7 @@ function flightsOf(it: Itinerary): string {
 @Component({
   selector: 'app-plan-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, UpLinkDirective, DayCountStripComponent, StayChipsComponent, OptionRowComponent, PlanBarComponent],
+  imports: [AcOnlyNoteComponent, HomeButtonComponent, IconComponent, UpLinkDirective, DayCountStripComponent, StayChipsComponent, OptionRowComponent, PlanBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare pl">
@@ -83,6 +84,7 @@ function flightsOf(it: Itinerary): string {
         </span>
       </div>
       <p class="ctx ui-sub tn">{{ hub() }} ⇄ {{ dest() }} · {{ city() }}</p>
+      <app-ac-only-note />
 
       @if (plan().dep; as dep) {
         <div class="ui-card dates" data-dates>

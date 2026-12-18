@@ -8,6 +8,7 @@
 import { getSchedulesMeta, isCovered } from '../../data/schedule-index';
 import { FlightRef, PendingChange, Trip, isFinalStatus } from '../model';
 import { newId } from '../ids';
+import { isTransatFlight } from '../../utils/transat-flight';
 import { refFromInstance, resolveRef } from './legs';
 
 /** A finding before it becomes a stored PendingChange. */
@@ -26,6 +27,8 @@ export function scanTrip(trip: Trip): { checked: number; findings: ChangeFinding
   for (const leg of trip.legs) {
     if (leg.kind !== 'flight' || isFinalStatus(leg.status)) continue;
     leg.refs.forEach((old, refIndex) => {
+      // Air Transat flights are saved as the traveller saw them: Air Canada's schedules say nothing about them.
+      if (isTransatFlight(old.flightNumber)) return;
       checked++;
       if (!isCovered(old.dateKey, old.origin)) {
         findings.push({ legId: leg.id, refIndex, kind: 'outsideCoverage', old, next: null });

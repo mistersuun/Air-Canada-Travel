@@ -1,3 +1,4 @@
+import { AcOnlyNoteComponent } from '../../../ui/ac-only-note.component';
 import { ElementRef, afterNextRender, Injector, ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 
 import { t, type MsgKey, type MsgParams } from '../../../i18n/t';
@@ -31,7 +32,7 @@ interface Msg { key: MsgKey; params?: MsgParams }
 @Component({
   selector: 'app-trip-edit',
   standalone: true,
-  imports: [PlaceSearchComponent],
+  imports: [AcOnlyNoteComponent, PlaceSearchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="ui-card te" data-edit [attr.aria-label]="t('trips.edit.aria')">
@@ -116,6 +117,7 @@ interface Msg { key: MsgKey; params?: MsgParams }
               <input type="date" name="legDate" data-leg-date [value]="legDate()" (input)="legDate.set($any($event.target).value); error.set(null)"></label>
 
             @if (kind === 'flight') {
+              <app-ac-only-note />
               <div data-flights>
                 @for (it of flights(); track key(it)) {
                   <div class="te__fl">

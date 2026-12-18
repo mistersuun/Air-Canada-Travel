@@ -272,8 +272,30 @@ in one itinerary, one person's Meet up round trip, or a trip:
   Tapping it opens a short read-only list of the other airline's nonstop flights (confidence, source, the
   not-affiliated notice). It never adds to a plan or trip.
 
-Not built yet (kept out for simplicity): with an Air Transat discount the calendar's day dots, the trip planner and
-Reach still read Air Canada data; Air Transat day-level (pattern / route) rows are listed in the chip only.
+With an Air Transat discount the other surfaces follow the same rule: **never Air Canada data, or an honest note**:
+
+- **Calendar** (`pages/calendar/transat-calendar.component.ts`, shown by `calendar.page.ts` instead of the Air Canada
+  picker): the chooser lists the airports Air Transat flies to from the home airport (`transatDestinations`; the
+  `/calendar/:code` guard also accepts such airports Air Canada does not serve). A day dot comes only from a `timed` or
+  `pattern` row: the published weekday inside the row's own dates, so never past an inferred end (`validToInferred`) or
+  before an inferred start (`validFromInferred`). `route` rows give no dot; opening a day in their season says "Days not
+  published, check airtransat.com". The day panel lists the flights of the day (timed: flight and local times; pattern:
+  "Flies this day · times not published") with source, checked date and the stale tag, or "No Air Transat flight listed this
+  day". A seg switches between flights out of and back to the home airport. The legend names Air Transat only. No
+  round-trip picking: pattern rows have no times, so no plan can be built from them. Logic: `planner/transat-days.ts`.
+- **Reach** (`pages/reach/transat-reach.component.ts`, shown by `reach.page.ts` instead of the gateway list): only Air
+  Transat nonstops from the home airport to airports within 150 km of the place (positions from the app's airport list);
+  timed rows as flight and local times, pattern rows "Flies on {date} · Times not published", route rows "Season only ·
+  days not published". Airports that do not fly on the date are listed under "Other days and seasons" with their weekdays.
+  No Air Canada gateways, partner cards or ground estimates.
+- **Trips**: an Air Transat result (search page, hub to place) has "Add to trips". The trip stores the flights as the
+  snapshot the traveller saw (`trips/transat-trip.ts`, `TripsService.addFlightRefs`); change detection skips `TS` flight
+  numbers (`utils/transat-flight.ts`), the leg sheet and "On the day" link to airtransat.com, and nothing links to
+  aircanada.com. A Meet up trip for an Air Transat person saves its timed flights the same way. Air Canada trips are
+  unchanged.
+- **Banner, not data**: the round-trip planner (`/plan`), the flight page, the destination page and the trip editor's
+  flight list still read Air Canada schedules only; with an Air Transat discount each shows "This page shows Air Canada
+  flights only. Your discount is Air Transat." (`ui/ac-only-note.component.ts`) instead of passing them off as Air Transat.
 
 **Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
 terms forbid automated extraction, so rows are read by a person from public

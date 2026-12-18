@@ -1,3 +1,4 @@
+import { AcOnlyNoteComponent } from '../../ui/ac-only-note.component';
 import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, signal, untracked,
 } from '@angular/core';
@@ -92,7 +93,7 @@ const AC_URL = 'https://www.aircanada.com/';
 @Component({
   selector: 'app-destination-page',
   standalone: true,
-  imports: [
+  imports: [AcOnlyNoteComponent, 
     RouterLink, IconComponent, SegComponent, RouteMapComponent, DestPhotoComponent, DestTimelineComponent,
     DayCountStripComponent, StayChipsComponent, DestTripActionsComponent, DestCompareButtonComponent, DestHomeByComponent, ProvenanceTagComponent, DestClimateComponent, DestForecastComponent, DestWeatherLineComponent,
     DestReferenceComponent, TransatAlsoComponent, EventsCardComponent, FestivalsCardComponent, ThingsCardComponent,
@@ -129,6 +130,7 @@ const AC_URL = 'https://www.aircanada.com/';
 
     <div class="body">
       <div class="handle" aria-hidden="true"></div>
+      <app-ac-only-note />
 
       <section class="head" aria-labelledby="dest-title">
         <div class="head__main">

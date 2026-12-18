@@ -548,6 +548,15 @@ export class MeetupPage {
       outboundDate: out.depDate,
       homeBy: { dateKey: back.arrDate, hhmm: last.arr ?? HOME_HHMM },
     });
+    // An Air Transat side saves its timed flights as seen (no Air Canada lookup or link); Air Canada trips are unchanged.
+    if (side.carrier === 'TS') {
+      const refs = (t: MeetTrip) => t.legs.every(l => l.carrier === 'TS' && l.flight && l.dep && l.arr)
+        ? t.legs.map(l => ({ flightNumber: l.flight!, origin: l.from, dest: l.to, dateKey: l.date, depLocal: l.dep!, arrLocal: l.arr!, arrDateKey: l.arrDate, aircraft: null }))
+        : [];
+      const o = refs(out), b = refs(back);
+      if (o.length) this.trips.addFlightRefs(trip.id, o, 'outbound');
+      if (b.length) this.trips.addFlightRefs(trip.id, b, 'return');
+    }
     this.state.flash(mt('meetup.added'));
     void this.router.navigate(tripPath(trip.id));
   }

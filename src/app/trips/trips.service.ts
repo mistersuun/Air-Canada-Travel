@@ -25,7 +25,7 @@ import { backupFilename, exportBackup, mergeBackup, parseBackup } from './export
 import { newId } from './ids';
 import { addDays, diffDays } from '../utils/time';
 import {
-  Alternate, FlightLeg, FlightLog, Place, Stop, GroundLeg, GroundMode, GroundTimes, LegEnd, LegStatus, LoadNote, NewTrip,
+  Alternate, FlightLeg, FlightLog, FlightRef, Place, Stop, GroundLeg, GroundMode, GroundTimes, LegEnd, LegStatus, LoadNote, NewTrip,
   FLIGHTLOG_KEY, Outcome, TRIPS_SCHEMA, FLIGHTLOG_SCHEMA, schemaFor, calendarKey, OutcomeKind, SharedTripPreview, TRIPS_KEY, Trip, TripLeg, TripsFile, defaultTripName, instanceKey,
   isFinalStatus,
 } from './model';
@@ -291,6 +291,20 @@ export class TripsService {
     const leg: FlightLeg = {
       kind: 'flight', id: newId(), role, status, statusAt: status === 'planned' ? null : this.iso(), note: '',
       refs: refsFromItinerary(it), provenance: it.estimated ? 'unknown' : 'scheduled', alternates: [],
+    };
+    this.update(id, t => ({ ...t, legs: sortLegs([...t.legs, leg]) }));
+    return leg.id;
+  }
+
+  /**
+   * A flight leg from saved flights (Air Transat: its flights are not in the Air Canada schedules, so they are
+   * stored as the snapshot the traveller saw and are never looked up or "changed" against those schedules).
+   */
+  addFlightRefs(id: string, refs: FlightRef[], role: FlightLeg['role'], status: LegStatus = 'planned'): string {
+    if (!this.trip(id) || !refs.length) return '';
+    const leg: FlightLeg = {
+      kind: 'flight', id: newId(), role, status, statusAt: status === 'planned' ? null : this.iso(), note: '',
+      refs: refs.map(r => ({ ...r })), provenance: 'scheduled', alternates: [],
     };
     this.update(id, t => ({ ...t, legs: sortLegs([...t.legs, leg]) }));
     return leg.id;

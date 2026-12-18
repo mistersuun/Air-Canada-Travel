@@ -1,6 +1,6 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import {
-  destTitle, flightTitle, knownDestination, knownTrip, legacyDestRedirect, tripTitle, unknownPage, validDate,
+  destTitle, flightTitle, knownCalendarCode, knownDestination, knownTrip, legacyDestRedirect, tripTitle, unknownPage, validDate,
 } from './shell/route-guards';
 
 /**
@@ -65,7 +65,7 @@ export const routes: Routes = [
   },
   {
     path: 'calendar/:code',
-    canActivate: [knownDestination],
+    canActivate: [knownCalendarCode],
     loadComponent: () => import('./pages/calendar/calendar.page').then(m => m.CalendarPage),
     title: 'shell.title.calendar',
   },

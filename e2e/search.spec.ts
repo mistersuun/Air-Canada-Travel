@@ -187,7 +187,14 @@ test.describe('search card at 375px', () => {
     const card = page.locator('[data-list="out"] [data-card]').first();
     await expect(card).toBeVisible();
     await expect(card.locator('[data-stop]').first()).toContainText(/(Montr[ée]al|Toronto)/);
-    await expect(card.locator('[data-facts]')).toContainText('2 flights');
+    // How many flights the earliest-arriving routing needs depends on the day (LIS reaches YVR through YUL or YYZ,
+    // and some days the earliest is a three-flight routing via a third Canadian city), so assert the count is the
+    // number of legs the card lists, that there is at least one connection, and that every stop is in Canada.
+    const legs = await card.locator('.leg').count();
+    expect(legs).toBeGreaterThanOrEqual(2);
+    await expect(card.locator('[data-facts]')).toContainText(`${legs} flights`);
+    await expect(card.locator('[data-stop]')).toHaveCount(legs - 1);
+    for (const stop of await card.locator('[data-stop]').allInnerTexts()) expect(stop).toMatch(/(Montr[ée]al|Toronto|Ottawa|Calgary|Edmonton|Winnipeg|Halifax|Qu[ée]bec|Vancouver)/);
     // Ways home: YVR → LIS on the return day.
     await expect(page.locator('[data-section="home"] h2')).toContainText('Ways home');
     expect(problems).toEqual([]);

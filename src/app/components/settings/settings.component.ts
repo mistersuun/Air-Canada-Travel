@@ -7,6 +7,7 @@ import { PhotoService } from '../../state/photo.service';
 import {
   MAX_LAYOVER_OPTIONS, MIN_CONNECT_OPTIONS, PrefsService, THEMES, ThemePref, TimeFormat,
 } from '../../state/prefs.service';
+import { SettingsTransatComponent } from './settings-transat.component';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
 import { SegComponent, SegOption } from '../../ui/seg.component';
 import { LISTING_HOURS_OPTIONS } from '../../trips/engine/listing';
@@ -41,7 +42,7 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
   standalone: true,
   imports: [
     GlassSheetComponent, SegComponent, IconComponent, SettingsDataComponent, SettingsHistoryComponent, DataCreditsComponent,
-    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent,
+    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent, SettingsTransatComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -109,6 +110,8 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
                    [checked]="p().allowOvernight" (change)="setOvernight($event)">
           </label>
         </section>
+
+        <app-settings-transat />
 
         <app-settings-profile />
 

@@ -38,7 +38,11 @@ export interface Prefs {
   favourites: string[];
   /** When trips were last exported (ISO), or null. Drives the backup reminder. */
   lastBackupAt: string | null;
+  /** "My discount": the one airline this traveller's benefit is on (a one-item list of an IATA code). */
+  benefitAirlines: string[];
 }
+
+export const BENEFIT_AIRLINES: readonly string[] = ['AC', 'TS'];
 
 export const PREFS_KEY = 'ac.prefs.v1';
 /** The one fallback hub for the parent and every child (was YYZ in one place, Toronto in another). */
@@ -60,6 +64,7 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   listingHours: DEFAULT_LISTING_HOURS,
   favourites: [] as string[],
   lastBackupAt: null,
+  benefitAirlines: ['AC'] as string[],
 }) as Readonly<Prefs>;
 
 const HUB_CODES = new Set(HUBS.map(h => h.code));
@@ -87,6 +92,16 @@ export function currentDestinationCode(v: unknown): unknown {
   return typeof v === 'string' ? RENAMED_DEST_CODES[v] ?? v : v;
 }
 
+/**
+ * One discount airline (people have one, and Air Canada and Air Transat flights are never combined). Stored as a
+ * one-item list for backward compatibility: an old store holding both keeps Air Canada as the primary; anything
+ * unknown is Air Canada.
+ */
+function sanitizeBenefits(v: unknown): string[] {
+  const has = (c: string) => Array.isArray(v) && v.includes(c);
+  return has('AC') ? ['AC'] : has('TS') ? ['TS'] : ['AC'];
+}
+
 /** Coerce anything (parsed JSON, a patch) into valid Prefs; unknown or invalid fields take defaults. */
 export function sanitizePrefs(raw: unknown): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -108,6 +123,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     favourites: favs,
     lastBackupAt: typeof r['lastBackupAt'] === 'string' && !Number.isNaN(Date.parse(r['lastBackupAt']))
       ? new Date(r['lastBackupAt']).toISOString() : d.lastBackupAt,
+    benefitAirlines: sanitizeBenefits(r['benefitAirlines']),
   };
 }
 
@@ -155,6 +171,8 @@ export class PrefsService {
   readonly language = computed(() => this.state().language);
   readonly timeFormat = computed(() => this.state().timeFormat);
   readonly listingHours = computed(() => this.state().listingHours);
+  /** The discount is Air Transat: its flights are the ones searched everywhere. (An old `showTransat` choice is ignored.) */
+  readonly transatOn = computed(() => this.state().benefitAirlines[0] === 'TS');
   readonly favourites = computed(() => this.state().favourites, {
     equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
   });

@@ -28,6 +28,8 @@ import {
 } from './cal-model';
 import { CalListMonthComponent, CalMonthComponent } from './cal-month.component';
 import { HomeButtonComponent } from '../../components/shared/home-button.component';
+import { TransatService } from '../../planner/transat.service';
+import { TransatCalendarComponent } from './transat-calendar.component';
 
 /** Months rendered eagerly; the rest wait for the viewport (@defer). */
 const EAGER_MONTHS = 3;
@@ -70,11 +72,13 @@ function writeLegendOpen(open: boolean): void {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
+  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent, TransatCalendarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wash" aria-hidden="true"></div>
-    @if (dest(); as d) {
+    @if (transat.enabled()) {
+      <app-transat-calendar [code]="code()" />
+    } @else if (dest(); as d) {
       <div class="pk">
         <div class="pk__in">
           <header class="tb">
@@ -413,6 +417,7 @@ function writeLegendOpen(open: boolean): void {
 export class CalendarPage {
   protected readonly t = t;
   protected readonly state = inject(AppStateService);
+  protected readonly transat = inject(TransatService);
   private readonly router = inject(Router);
   private readonly recent = inject(RecentService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

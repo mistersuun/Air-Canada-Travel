@@ -48,6 +48,7 @@ export const STARRED_PREVIEW = 3;
         <a routerLink="/saved" [queryParams]="state.globalParams()" data-link-saved>{{ t('trips.page.saved') }}</a>
         <a [routerLink]="logbookLink" [queryParams]="state.globalParams()" data-link-logbook>{{ t('trips.page.logbook') }}</a>
         <a [routerLink]="placesLink" [queryParams]="state.globalParams()" data-link-places>{{ t('trips.page.places') }}</a>
+        <a routerLink="/meetup" [queryParams]="state.globalParams()" data-link-meetup>{{ t('trips.page.meetup') }}</a>
       </nav>
       @if (newOpen()) {
         <app-glass-sheet [title]="t('trips.page.newTitle')" [open]="true" (closed)="newOpen.set(false)">

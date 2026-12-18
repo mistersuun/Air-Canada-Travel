@@ -3,6 +3,8 @@ import type { Messages } from '../catalogue';
 /** App shell: nav, tab bar, banners, toasts, page titles, onboarding, shortcuts. */
 export const shell = {
   'shell.skip': 'Skip to content',
+  'shell.settings.loading': 'Loading settings…',
+  'shell.settings.failed': "Couldn't load Settings. Check your connection, then reload.",
   'shell.data.failed': "Couldn't load flight schedules. Results are empty, not cancelled.",
   'shell.data.loading': 'Still loading flight schedules. Results are empty until they arrive.',
   'shell.data.ready': 'Flight schedules ready.',
@@ -47,6 +49,7 @@ export const shell = {
   'shell.title.logbook': 'Logbook · Routes',
   'shell.title.profile': 'Travel profile · Routes',
   'shell.title.commute': 'Commute to base · Routes',
+  'shell.title.meetup': 'Meet up · Routes',
   'shell.title.weekend': 'Weekend finder · Routes',
   'shell.title.plan': 'Round trip · Routes',
   'shell.title.compare': 'Compare · Routes',

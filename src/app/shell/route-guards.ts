@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, CanActivateFn, RedirectCommand, ResolveFn, Router } from '@angular/router';
 import { findDestination } from '../utils/airports';
 import { isDateKey, formatKey } from '../utils/time';
-import { currentDestinationCode, isDestinationCode } from '../state/prefs.service';
+import { PrefsService, currentDestinationCode, isDestinationCode } from '../state/prefs.service';
 import { TripsService } from '../trips/trips.service';
 import { AppStateService } from '../state/app-state.service';
 import { t } from '../i18n/t';
@@ -29,6 +29,18 @@ export const knownDestination: CanActivateFn = route => {
     return new RedirectCommand(router.createUrlTree(['/'], { queryParams: route.queryParams }), { replaceUrl: true });
   }
   return code === raw ? true : withCode(router, route, code);
+};
+
+/**
+ * The calendar's `:code`: a known destination, or (with an Air Transat discount) any three-letter airport code, since
+ * Air Transat flies to airports Air Canada does not. The page itself says when Air Transat lists nothing for it.
+ */
+export const knownCalendarCode: CanActivateFn = route => {
+  const raw = route.paramMap.get('code') ?? '';
+  if (/^[A-Za-z]{3}$/.test(raw) && inject(PrefsService).transatOn() && !isDestinationCode(currentDestinationCode(raw.toUpperCase()))) {
+    return raw === raw.toUpperCase() ? true : withCode(inject(Router), route, raw.toUpperCase());
+  }
+  return knownDestination(route, undefined as never);
 };
 
 /** `:date` must be a YYYY-MM-DD date key; otherwise go to the destination page. */

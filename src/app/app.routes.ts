@@ -1,6 +1,6 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import {
-  destTitle, flightTitle, knownDestination, knownTrip, legacyDestRedirect, tripTitle, unknownPage, validDate,
+  destTitle, flightTitle, knownCalendarCode, knownDestination, knownTrip, legacyDestRedirect, tripTitle, unknownPage, validDate,
 } from './shell/route-guards';
 
 /**
@@ -65,7 +65,7 @@ export const routes: Routes = [
   },
   {
     path: 'calendar/:code',
-    canActivate: [knownDestination],
+    canActivate: [knownCalendarCode],
     loadComponent: () => import('./pages/calendar/calendar.page').then(m => m.CalendarPage),
     title: 'shell.title.calendar',
   },
@@ -81,6 +81,12 @@ export const routes: Routes = [
     path: 'search/:orig/:dest',
     loadComponent: () => import('./pages/search/search.page').then(m => m.SearchPage),
     title: 'shell.title.search',
+  },
+  {
+    // Meet up: two travellers' shared destinations and dates; the invite lives in the URL fragment (meetup/meetup-link.ts).
+    path: 'meetup',
+    loadComponent: () => import('./meetup/meetup.page').then(m => m.MeetupPage),
+    title: 'shell.title.meetup',
   },
   {
     path: 'trips',

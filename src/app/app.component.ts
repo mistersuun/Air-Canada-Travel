@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, Injector, computed, effect, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { SettingsComponent } from './components/settings/settings.component';
 import { ToastComponent } from './components/toast/toast.component';
@@ -11,6 +11,7 @@ import { ShortcutsSheetComponent } from './shell/shortcuts-sheet.component';
 import { ShellShortcutsDirective } from './shell/shortcuts';
 import { TabBarComponent } from './shell/tab-bar.component';
 import { TopNavComponent } from './shell/top-nav.component';
+import { PrefsService } from './state/prefs.service';
 import { TripsService } from './trips/trips.service';
 import { ListingNotifierService } from './trips/listing-notifier.service';
 import { hasSkywash, isPassView } from './shell/nav-model';
@@ -64,7 +65,17 @@ interface ToastView {
     <app-tab-bar />
 
     @if (state.settingsOpen()) {
-      <app-settings (closed)="state.closeSettings()" />
+      @defer (on immediate) {
+        <app-settings (closed)="state.closeSettings()" />
+      } @placeholder {
+        <div class="settings-wait" role="status" data-settings-loading>{{ t('shell.settings.loading') }}</div>
+      } @error {
+        <div class="settings-wait" role="alert" data-settings-error>
+          <span>{{ t('shell.settings.failed') }}</span>
+          <button type="button" class="ui-tag ui-tag--amber" (click)="state.reloadPage()" data-settings-retry>{{ t('common.reload') }}</button>
+          <button type="button" class="ui-tag ui-tag--neutral" (click)="state.closeSettings()">{{ t('common.close') }}</button>
+        </div>
+      }
     }
     @if (state.shortcutsOpen()) {
       <app-shortcuts-sheet (closed)="state.closeShortcuts()" />
@@ -86,10 +97,16 @@ interface ToastView {
       padding: 10px 16px; font-size: 13.5px; font-weight: 600;
       background: color-mix(in srgb, var(--amber) 15%, var(--bg)); color: var(--amber-ink);
     }
+    .settings-wait {
+      position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)) 12px; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      padding: 12px 16px; border-radius: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--hair); font-size: 14px; font-weight: 600;
+    }
+    .settings-wait button { min-height: 44px; padding: 0 14px; }
     .data-banner button { font-size: 13px; padding: 5px 12px; }
   `],
 })
 export class AppComponent {
+
   protected readonly t = t;
   // Set by the app initializer already; injected here too so the shell never renders before it.
   private readonly i18n = inject(LocaleService);
@@ -97,11 +114,17 @@ export class AppComponent {
   protected readonly pwa = inject(PwaUpdateService);
   protected readonly onboarding = inject(OnboardingService);
   private readonly trips = inject(TripsService);
+  private readonly prefs = inject(PrefsService);
+  private readonly injector = inject(Injector);
   private readonly doc = inject(DOCUMENT);
   private readonly badge = inject(AppBadgeService);   // keeps the app-icon badge in step
   private readonly listing = inject(ListingNotifierService);
 
   constructor() {
+    // The Air Transat loader is a lazy chunk, created only once the traveller has Air Transat on (nothing is fetched before).
+    effect(() => {
+      if (this.prefs.transatOn()) void import('./planner/transat.service').then(m => this.injector.get(m.TransatService));
+    });
     this.listing.check(this.state.nowMs());   // local notification only if permission was already granted
   }
 

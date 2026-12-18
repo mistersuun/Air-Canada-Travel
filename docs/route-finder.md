@@ -255,3 +255,94 @@ and destination pages use `findItineraries`, never this network.
 
 Direction: the rows are **into** the places Air Canada does not fly to. A way
 home (/search/SEZ/YUL) has no partner legs yet.
+
+## Air Transat (a separate airline, IATA TS)
+
+**One discount per person: "My discount" = Air Canada (default) or Air Transat.** It is a single radio in Settings
+(prefs `benefitAirlines`, a one-item list; an old store holding both keeps Air Canada; the retired "also show Air
+Transat" switch `showTransat` is ignored). Everything uses only the chosen airline and the two are never combined
+in one itinerary, one person's Meet up round trip, or a trip:
+
+- Air Canada discount: the route finder, results and Meet up are Air Canada only (exactly as without Air Transat).
+- Air Transat discount: `TransatService` installs the timed rows as the network the route finder searches
+  (`setPrimarySource` in `planner/route-finder.ts`): only Air Transat nonstops; Air Canada schedules and partner legs
+  are not used. Meet up uses Air Transat rows for that person.
+- One cross-airline hint, `ui/transat-also.component.ts`: a text chip "Air Transat also flies this route" (or "Air
+  Canada also flies this route") on the destination and search pages, only when the data has exactly that pair.
+  Tapping it opens a short read-only list of the other airline's nonstop flights (confidence, source, the
+  not-affiliated notice). It never adds to a plan or trip.
+
+With an Air Transat discount the other surfaces follow the same rule: **never Air Canada data, or an honest note**:
+
+- **Calendar** (`pages/calendar/transat-calendar.component.ts`, shown by `calendar.page.ts` instead of the Air Canada
+  picker): the chooser lists the airports Air Transat flies to from the home airport (`transatDestinations`; the
+  `/calendar/:code` guard also accepts such airports Air Canada does not serve). A day dot comes only from a `timed` or
+  `pattern` row: the published weekday inside the row's own dates, so never past an inferred end (`validToInferred`) or
+  before an inferred start (`validFromInferred`). `route` rows give no dot; opening a day in their season says "Days not
+  published, check airtransat.com". The day panel lists the flights of the day (timed: flight and local times; pattern:
+  "Flies this day · times not published") with source, checked date and the stale tag, or "No Air Transat flight listed this
+  day". A seg switches between flights out of and back to the home airport. The legend names Air Transat only. No
+  round-trip picking: pattern rows have no times, so no plan can be built from them. Logic: `planner/transat-days.ts`.
+- **Reach** (`pages/reach/transat-reach.component.ts`, shown by `reach.page.ts` instead of the gateway list): only Air
+  Transat nonstops from the home airport to airports within 150 km of the place (positions from the app's airport list);
+  timed rows as flight and local times, pattern rows "Flies on {date} · Times not published", route rows "Season only ·
+  days not published". Airports that do not fly on the date are listed under "Other days and seasons" with their weekdays.
+  No Air Canada gateways, partner cards or ground estimates.
+- **Trips**: an Air Transat result (search page, hub to place) has "Add to trips". The trip stores the flights as the
+  snapshot the traveller saw (`trips/transat-trip.ts`, `TripsService.addFlightRefs`); change detection skips `TS` flight
+  numbers (`utils/transat-flight.ts`), the leg sheet and "On the day" link to airtransat.com, and nothing links to
+  aircanada.com. A Meet up trip for an Air Transat person saves its timed flights the same way. Air Canada trips are
+  unchanged.
+- **Banner, not data**: the round-trip planner (`/plan`), the flight page, the destination page and the trip editor's
+  flight list still read Air Canada schedules only; with an Air Transat discount each shows "This page shows Air Canada
+  flights only. Your discount is Air Transat." (`ui/ac-only-note.component.ts`) instead of passing them off as Air Transat.
+
+**Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
+terms forbid automated extraction, so rows are read by a person from public
+pages (press releases, trade news) and each cites its `source` and `checked`
+date. `v: 1`, `rows[]`: `from`, `to`, `days` (ISO weekdays confirmed, `"36"`),
+`validFrom`, `validTo`, `source` (https), `checked`, `confidence`:
+
+- `route`: the route operates in the season the source states. No `days`, no times. The card says
+  "Flies this season · days not published".
+- `pattern`: route + weekdays + season only. No `flight`, `dep` or `arr` (the spec fails if a pattern row carries
+  them). Never invent times or numbers. Aruba, Barbados and Los Cabos carry the day codes the AeroRoutes page prints
+  (outbound days 6, 37, 4; the page gives no separate return days, so only the outbound is listed).
+- `timed`: also a verified `flight` (`TS123`), local `dep` / `arr` and `arrDay`. Times are the local times the
+  source prints; the conversion uses each airport's own zone.
+
+**Inferred dates are flagged, never shown as fact.** When the source states no end date the row carries
+`validToInferred: true` (and `validFromInferred: true` when no start is stated). `validTo` is then only a
+horizon (the winter season end 2027-03-27, the day before the clocks change 2027-03-13 for timed rows, or the
+end of the IATA summer season for year-round Montréal–Barcelona); the card shows "From Dec 12 · season end
+not published" (fr-CA equivalent) instead of a firm range. Only dates a source states (Nantes 13 Jan, Dakar
+26 Mar, Windsor / Fredericton, the summer-2027 rows, the Las Palmas pattern end of 4 Apr) are shown as ranges.
+The first operating day of a row is the first matching weekday on or after the source's effective date
+(Montréal–Barcelona starts 27 Oct 2026 per the source; Las Palmas returns the day after the outbound).
+
+`also` lists further https pages that confirm the row.
+
+**Staleness is a UI tag, not a failing test.** A row last `checked` more than 180 days before today shows
+"Checked over 180 days ago, confirm on airtransat.com" in the card. `transat.spec.ts` and
+`scripts/tests/test_transat_data.py` validate the file (schema, IATA codes in airports.json, https source) and
+compare `checked` against the file's own newest date, never the real clock, so CI does not go red with time.
+
+**Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat lives in its own store
+(`planner/transat.ts`), loaded lazily by `TransatService` (ngsw `places` lazy group) when the chip or an Air Transat
+discount needs it. Meet up reads the rows directly: a person with an Air Transat discount sees Air Transat nonstops
+only, a person with an Air Canada discount sees Air Canada only (`MeetSide.carrier`, one value; links carry format
+version 2). Pairs of people are matched, including meeting at one person's home airport (only the other flies).
+
+**Bundle.** All Air Transat text lives in `planner/transat-text.ts` (EN + fr-CA, `tt()`), not in the main
+catalogues, and Settings itself is a deferred chunk (with a loading placeholder and an error state that offers
+Reload (a failed module import is remembered by the page); the chunk is covered by the ngsw `/*.js` prefetch), so the feature adds nothing to the initial bundle. On
+Reach the card lists the rows into airports within 150 km of the place.
+
+**Pattern and route rows are day-level availability.** They show the weekdays and "Times not published"
+(`ui/transat-card.component.ts`, inside the chip's list). Timed rows show the flight, local times and `+1` for an
+overnight arrival.
+
+**Display rules.** Air Transat text says "Air Transat" in words (never colour alone), links to airtransat.com
+(never the Air Canada flight page), and has no live status. The bilingual notice "Routes is not affiliated
+with Air Transat. Check airtransat.com before you travel." appears wherever TS data shows and in Settings.
+Plain text name only; no logo.

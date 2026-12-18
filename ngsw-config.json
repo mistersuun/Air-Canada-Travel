@@ -45,7 +45,8 @@
           "/data/cities.json",
           "/data/airport-info.json",
           "/data/airports.json",
-          "/data/partners.json"
+          "/data/partners.json",
+          "/data/transat.json"
         ]
       }
     },

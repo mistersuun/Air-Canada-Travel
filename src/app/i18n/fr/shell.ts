@@ -3,6 +3,8 @@ import type { shell as en } from '../en/shell';
 
 export const shell: Translation<typeof en> = {
   'shell.skip': 'Passer au contenu',
+  'shell.settings.loading': 'Chargement des réglages…',
+  'shell.settings.failed': 'Impossible de charger les réglages. Vérifiez votre connexion, puis rechargez la page.',
   'shell.data.failed': 'Impossible de charger les horaires des vols. Les résultats sont vides; les vols ne sont pas annulés.',
   'shell.data.loading': 'Chargement des horaires des vols. Les résultats restent vides en attendant.',
   'shell.data.ready': 'Horaires des vols prêts.',
@@ -47,6 +49,7 @@ export const shell: Translation<typeof en> = {
   'shell.title.logbook': 'Carnet de vols · Routes',
   'shell.title.profile': 'Profil de voyage · Routes',
   'shell.title.commute': 'Navettage vers la base · Routes',
+  'shell.title.meetup': 'Rencontre · Routes',
   'shell.title.weekend': 'Fins de semaine · Routes',
   'shell.title.plan': 'Aller-retour · Routes',
   'shell.title.compare': 'Comparer · Routes',

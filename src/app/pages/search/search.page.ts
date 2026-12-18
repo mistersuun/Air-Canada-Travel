@@ -8,14 +8,20 @@ import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
 import { getOriginCodes } from '../../data/schedule-index';
 import { partnerDestinations } from '../../planner/partners';
+import { tt } from '../../planner/transat-text';
+import { TransatAlsoComponent } from '../../ui/transat-also.component';
+import { TransatService } from '../../planner/transat.service';
 import { PartnersService } from '../../planner/partners.service';
 import { stripKeys, type DayCount } from '../../planner/round-trip';
 import { DEFAULT_MAX_LEGS, type RouteOptions, type RouteSort } from '../../planner/route-finder';
 import { AppStateService } from '../../state/app-state.service';
 import { PrefsService } from '../../state/prefs.service';
+import { refFromRouteLeg } from '../../planner/transat-days';
+import { startTransatTrip } from '../../trips/transat-trip';
+import { TripsService } from '../../trips/trips.service';
 import { DayCountStripComponent } from '../../ui/day-count-strip.component';
 import { longDayLabel } from '../../ui/format';
-import { planPath, searchPath } from '../../ui/links';
+import { planPath, searchPath, tripPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { airportTz, findDestination } from '../../utils/airports';
 import { formatKm } from '../../utils/geo';
@@ -84,7 +90,7 @@ function idle(fn: () => void): () => void {
 @Component({
   selector: 'app-search-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet, ThingsCardComponent],
+  imports: [HomeButtonComponent, IconComponent, RouterLink, DayCountStripComponent, SegComponent, NgTemplateOutlet, ThingsCardComponent, TransatAlsoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ui-page ui-page--bare sr">
@@ -193,6 +199,10 @@ function idle(fn: () => void): () => void {
                           <span class="ui-tag" [class.ui-tag--teal]="l.kind === 'published'" [class.ui-tag--amber]="l.kind !== 'published'">{{ l.badge }}</span>
                         </div>
                       }
+                      @if (l.ext; as x) {
+                        <p class="leg__n" data-transat-leg>{{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="x.url" target="_blank" rel="noopener noreferrer"
+                          [attr.aria-label]="x.aria">{{ x.text }}</a></p>
+                      }
                       @if (l.partner; as p) {
                         <div class="leg__p" data-partner>
                           @if (p.alliance) { <span class="ui-tag ui-tag--neutral" data-alliance>{{ p.alliance }}</span> }
@@ -212,6 +222,9 @@ function idle(fn: () => void): () => void {
                   }
                 </ol>
                 <p class="rc__f tn" data-facts>{{ c.facts }}</p>
+                @if (s.id === 'out' && canAdd(c)) {
+                  <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm rc__add" [disabled]="trips.readOnly()" (click)="addTrip(c)" data-add-trip>{{ tt('planner.transat.trip.add') }}</button>
+                }
               </li>
             }
           </ol>
@@ -219,6 +232,7 @@ function idle(fn: () => void): () => void {
             <button type="button" class="ui-link more" (click)="showAll(s.id)" data-show-more>{{ t('planner.search.showMore', { n: cards.length - visible(s, cards).length }) }}</button>
           }
         </ng-template>
+        <app-transat-also [from]="q.from" [to]="q.to" />
         <app-things-card class="things" variant="sheet" [code]="q.to" [place]="place(q.to)" data-search-things />
         <p class="foot ui-sub">{{ t('planner.search.note', { n: maxLegs, ac: mct().ac, partner: mct().partner }) }}</p>
         @if (partnerShown()) { <p class="foot ui-sub" data-partner-note>{{ t('planner.search.partnerNote') }}</p> }
@@ -270,6 +284,7 @@ function idle(fn: () => void): () => void {
     .stop { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; color: var(--ink-2); }
     .stop.is-night { color: var(--amber-ink); font-weight: 600; }
     .rc__f { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
+    .rc__add { margin-top: 10px; }
     .more { margin-top: 10px; font-size: 13px; min-height: 44px; }
     .longer { margin-top: 14px; }
     .longer__h { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--amber-ink); }
@@ -284,11 +299,14 @@ function idle(fn: () => void): () => void {
 })
 export class SearchPage {
   protected readonly t = t;
+  protected readonly tt = tt;
   protected readonly state = inject(AppStateService);
   private readonly prefs = inject(PrefsService);
   private readonly router = inject(Router);
   private readonly airports = inject(AirportIndexService);
   private readonly partners = inject(PartnersService);
+  private readonly transat = inject(TransatService);
+  protected readonly trips = inject(TripsService);
 
   /** Path params (component input binding). */
   readonly orig = input<string>();
@@ -334,6 +352,19 @@ export class SearchPage {
       this.gen++;
       this.cancelSlice?.();
     });
+  }
+
+  /** An Air Transat itinerary (every leg a published Air Transat flight) can be saved to trips; Air Canada results are unchanged. */
+  protected canAdd(c: CardView): boolean {
+    return c.it.legs.length > 0 && c.it.legs.every(l => l.carrier === 'TS' && l.kind === 'published' && !!l.flightNumber);
+  }
+
+  /** Starts a trip from an Air Transat result: its flights are saved as seen, with no Air Canada lookup or link. */
+  protected addTrip(c: CardView): void {
+    const q = this.query();
+    if (!q || !this.canAdd(c) || this.trips.readOnly()) return;
+    const trip = startTransatTrip(this.trips, { fallbackHub: this.state.hub(), out: c.it.legs.map(refFromRouteLeg), ret: q.ret });
+    this.state.flash(tt('planner.transat.trip.added'), { label: t('common.open'), run: () => void this.router.navigate(tripPath(trip.id), { queryParams: this.state.globalParams() }) });
   }
 
   /** Scrolls each strip so its selected day sits in the middle (no page scroll). */

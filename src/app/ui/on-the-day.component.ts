@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { TRANSAT_SITE } from '../planner/transat';
+import { tt } from '../planner/transat-text';
 import { locale } from '../i18n/locale';
 import { t } from '../i18n/t';
-import { onDayLinks } from './on-the-day';
+import { onDayLinks, type DayLink } from './on-the-day';
 
 /** "On the day": plain outbound links to official status pages. Nothing is fetched. */
 @Component({
@@ -13,7 +15,7 @@ import { onDayLinks } from './on-the-day';
       <h2 class="ui-label">{{ t('flight.onDay.title') }}</h2>
       <ul>
         @for (l of links(); track l.id) {
-          <li><a class="ui-link" [href]="l.href" target="_blank" rel="noopener" [attr.data-link]="l.id">{{ t(l.labelKey) }}</a></li>
+          <li><a class="ui-link" [href]="l.href" target="_blank" rel="noopener" [attr.data-link]="l.id">{{ l.label ?? t(l.labelKey!) }}</a></li>
         }
       </ul>
     </section>
@@ -30,5 +32,12 @@ export class OnTheDayComponent {
   protected readonly t = t;
   /** Airports on the trip (hub and destination codes). */
   readonly codes = input.required<readonly string[]>();
-  protected readonly links = computed(() => onDayLinks(this.codes(), locale()));
+  /** An Air Transat flight: its status is checked on airtransat.com, never on Air Canada's page. */
+  readonly transat = input(false);
+  protected readonly links = computed<{ id: string; href: string; labelKey?: DayLink['labelKey']; label?: string }[]>(() => {
+    const links = onDayLinks(this.codes(), locale());
+    return this.transat()
+      ? [{ id: 'ts', href: TRANSAT_SITE, label: tt('planner.transat.status') }, ...links.filter(l => l.id !== 'ac')]
+      : links;
+  });
 }

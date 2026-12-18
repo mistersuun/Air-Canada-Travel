@@ -1,4 +1,5 @@
 import { OnTheDayComponent } from '../../ui/on-the-day.component';
+import { isTransatFlight } from '../../utils/transat-flight';
 import { celebrate } from '../../ui/celebrate';
 import { success } from '../../ui/haptics';
 import { clearedMessage } from '../../trips/cleared';
@@ -73,7 +74,7 @@ import { TodayPassComponent } from '../../passes/ui/today-pass.component';
 
         <app-today-pass [tripId]="v.tripId" [legId]="v.legId" />
         <app-today-in-air [ref]="v.ref" [status]="v.status" />
-        <app-on-the-day [codes]="[v.ref.origin, v.ref.dest]" />
+        <app-on-the-day [codes]="[v.ref.origin, v.ref.dest]" [transat]="isTs(v.ref.flightNumber)" />
         <app-today-timeline [tripId]="v.tripId" [legId]="v.legId" />
 
         @if (!v.final) {
@@ -254,6 +255,7 @@ import { TodayPassComponent } from '../../passes/ui/today-pass.component';
   `],
 })
 export class TodayPage {
+  protected readonly isTs = isTransatFlight;
   private readonly trips = inject(TripsService);
   private readonly state = inject(AppStateService);
   private readonly prefs = inject(PrefsService);

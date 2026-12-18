@@ -465,4 +465,5 @@ export const trips: Translation<typeof en> = {
   'trips.events.looking': 'Recherche en cours…',
   'trips.events.none': 'Aucun événement répertorié',
   'trips.page.places': "Endroits visités",
+  'trips.page.meetup': 'Rencontre',
 };

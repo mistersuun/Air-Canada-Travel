@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { t } from '../../i18n/t';
+import { TransatCreditComponent } from '../../ui/transat-credit.component';
 import { routeNetworkCredit } from '../../data/route-network';
 import { formatKey, isDateKey } from '../../utils/time';
 
@@ -12,6 +13,7 @@ import { formatKey, isDateKey } from '../../utils/time';
 @Component({
   selector: 'app-data-credits',
   standalone: true,
+  imports: [TransatCreditComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details class="grp credits">
@@ -43,6 +45,9 @@ import { formatKey, isDateKey } from '../../utils/time';
         </li>
         <li data-visa-credit>
           <b>{{ t('places.credit.entry') }}</b>&ngsp;<a href="https://www.passportindex.org/" target="_blank" rel="noopener">{{ passportIndex }}</a>, {{ t('places.credit.entryA') }} <a href="https://github.com/imorte/passport-index-data" target="_blank" rel="noopener">{{ passportData }}</a>&ngsp;{{ openParen }}<a href="https://github.com/imorte/passport-index-data/blob/main/LICENSE" target="_blank" rel="noopener license">{{ mit }}</a>{{ closeParen }} {{ t('places.credit.entryB') }}
+        </li>
+        <li data-transat-credit>
+          <app-transat-credit />
         </li>
         <li>
           <b>{{ t('places.credit.onward') }}</b>&ngsp;{{ t('places.credit.onwardText') }}

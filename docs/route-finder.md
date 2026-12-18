@@ -346,3 +346,22 @@ overnight arrival.
 (never the Air Canada flight page), and has no live status. The bilingual notice "Routes is not affiliated
 with Air Transat. Check airtransat.com before you travel." appears wherever TS data shows and in Settings.
 Plain text name only; no logo.
+
+## Meet up on one phone, and Compare airlines
+
+**Plan for both on this phone** (`/meetup`, the default mode). One person enters both travellers (optional
+name, home airport, one discount each as a radio) plus shared dates, nights and connections. It calls the same pure
+`computeMeetup` as the link flow and shows the same results, including meeting at one person's home. No link is
+made and nothing is encrypted or sent. The first person is "me" (the phone owner): Add to trips saves only that
+side and says so. The form (mode, both people, names) survives a reload in this tab only (`sessionStorage`,
+`ac.meetup.both.v1`). "Or send an invite link" is the earlier flow, unchanged.
+
+**Compare airlines** (`/compare-airlines/:code?from=&date=`, lazy). One route, Air Canada and Air Transat in two
+separate sections that stack on a phone. Each side uses only its own data (`compare/compare-model.ts`): Air Canada
+from the schedule records, Air Transat from `transat.json` rows with their confidence label (flight and times,
+weekdays only, season only), source, checked date, inferred-date wording and the not-affiliated notice. They are
+never merged into one itinerary, and the page never reads or writes "My discount". No date shows weekly patterns;
+a date shows the flights that day (a `route` row has no weekdays, so it is listed as not confirmed for that day).
+A side with nothing says so plainly. Entry point: a "Compare side by side" link next to the "also flies this
+route" chip (`ui/transat-also.component.ts`), which appears on the destination page and in search results only when
+the other airline serves the pair.

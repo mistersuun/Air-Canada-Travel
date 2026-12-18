@@ -89,6 +89,12 @@ export const routes: Routes = [
     title: 'shell.title.meetup',
   },
   {
+    // Compare airlines: Air Canada and Air Transat for one route, side by side, never combined (compare/compare.page.ts).
+    path: 'compare-airlines/:code',
+    loadComponent: () => import('./compare/compare.page').then(m => m.AirlineComparePage),
+    title: 'shell.title.compareAirlines',
+  },
+  {
     path: 'trips',
     loadComponent: () => import('./pages/trips/trips.page').then(m => m.TripsPage),
     title: 'shell.title.trips',

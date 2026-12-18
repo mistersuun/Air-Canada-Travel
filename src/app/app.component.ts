@@ -72,7 +72,7 @@ interface ToastView {
       } @error {
         <div class="settings-wait" role="alert" data-settings-error>
           <span>{{ t('shell.settings.failed') }}</span>
-          <button type="button" class="ui-tag ui-tag--amber" (click)="retrySettings()" data-settings-retry>{{ t('common.retry') }}</button>
+          <button type="button" class="ui-tag ui-tag--amber" (click)="state.reloadPage()" data-settings-retry>{{ t('common.reload') }}</button>
           <button type="button" class="ui-tag ui-tag--neutral" (click)="state.closeSettings()">{{ t('common.close') }}</button>
         </div>
       }
@@ -106,11 +106,6 @@ interface ToastView {
   `],
 })
 export class AppComponent {
-  /** Opens the deferred Settings chunk again after a failed load. */
-  protected retrySettings(): void {
-    this.state.closeSettings();
-    setTimeout(() => this.state.openSettings(), 50);
-  }
 
   protected readonly t = t;
   // Set by the app initializer already; injected here too so the shell never renders before it.

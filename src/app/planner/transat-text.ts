@@ -18,7 +18,11 @@ export const TRANSAT_EN = {
   'planner.transat.timedPlus': '{flight} · {dep} → {arr} {plus} (local times)', // i18n-ignore
   'planner.transat.timedLocal': '{flight} · {dep} → {arr} (local times)', // i18n-ignore
   'planner.transat.also': 'Air Transat also flies this route', // i18n-ignore
-  'planner.transat.alsoAria': 'Air Transat also flies {route}: go to the Air Transat flights', // i18n-ignore
+  'planner.transat.alsoAc': 'Air Canada also flies this route', // i18n-ignore
+  'planner.transat.alsoAcAria': 'Air Canada also flies {route}: show its nonstop flights', // i18n-ignore
+  'planner.transat.acRow': '{flight} · {dep} → {arr} · {days}', // i18n-ignore
+  'planner.transat.acNote': 'Air Canada schedules, read-only. Not part of your plan.', // i18n-ignore
+  'planner.transat.alsoAria': 'Air Transat also flies {route}: show its nonstop flights', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Checked {date}', // i18n-ignore
   'planner.transat.source': 'Source', // i18n-ignore
@@ -27,14 +31,11 @@ export const TRANSAT_EN = {
   'planner.transat.notAffiliated': 'Routes is not affiliated with Air Transat. Check airtransat.com before you travel.', // i18n-ignore
   'planner.transat.check': 'Check airtransat.com', // i18n-ignore
   'planner.transat.checkAria': 'Check this flight on airtransat.com, opens in a new tab', // i18n-ignore
-  'planner.transat.legend': 'Air Transat (days only)', // i18n-ignore
   'planner.transat.flies': 'Flies this season · days not published', // i18n-ignore
   'planner.transat.credit': 'Air Transat: sources listed per route.', // i18n-ignore
-  'settings.transat': 'Also show Air Transat flights', // i18n-ignore
-  'settings.transatHint': 'Adds Air Transat routes and weekdays from public pages. Not affiliated with Air Transat; check airtransat.com before you travel.', // i18n-ignore
+  'settings.transatHint': 'Air Transat routes, weekdays and times come from public pages. Routes is not affiliated with Air Transat; check airtransat.com before you travel.', // i18n-ignore
   'settings.benefits': 'My discount', // i18n-ignore
-  'settings.benefitsHint': 'One airline at a time: Air Canada and Air Transat flights are never combined in one trip. Air Transat here turns its flights on unless you choose otherwise above.', // i18n-ignore
-  'settings.transatFollow': 'Use my discount setting', // i18n-ignore
+  'settings.benefitsHint': 'One airline at a time: searches, results and Meet up use only this airline. Air Canada and Air Transat flights are never combined in one trip.', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
 } as const;
@@ -53,7 +54,11 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'planner.transat.timedPlus': '{flight} · {dep} → {arr} {plus} (heures locales)', // i18n-ignore
   'planner.transat.timedLocal': '{flight} · {dep} → {arr} (heures locales)', // i18n-ignore
   'planner.transat.also': 'Air Transat dessert aussi cette route', // i18n-ignore
-  'planner.transat.alsoAria': 'Air Transat dessert aussi {route} : aller aux vols d’Air Transat', // i18n-ignore
+  'planner.transat.alsoAc': 'Air Canada dessert aussi cette route', // i18n-ignore
+  'planner.transat.alsoAcAria': 'Air Canada dessert aussi {route} : afficher ses vols directs', // i18n-ignore
+  'planner.transat.acRow': '{flight} · {dep} → {arr} · {days}', // i18n-ignore
+  'planner.transat.acNote': 'Horaires d’Air Canada, en lecture seule. Ne fait pas partie de votre plan.', // i18n-ignore
+  'planner.transat.alsoAria': 'Air Transat dessert aussi {route} : afficher ses vols directs', // i18n-ignore
   'planner.transat.timed': '{flight} · {dep} → {arr}', // i18n-ignore
   'planner.transat.checked': 'Vérifié le {date}', // i18n-ignore
   'planner.transat.source': 'Source', // i18n-ignore
@@ -62,14 +67,11 @@ export const TRANSAT_FR: Readonly<Record<TransatKey, string>> = {
   'planner.transat.notAffiliated': 'Routes n’est pas affilié à Air Transat. Vérifiez airtransat.com avant de voyager.', // i18n-ignore
   'planner.transat.check': 'Vérifier sur airtransat.com', // i18n-ignore
   'planner.transat.checkAria': 'Vérifier ce vol sur airtransat.com, s’ouvre dans un nouvel onglet', // i18n-ignore
-  'planner.transat.legend': 'Air Transat (jours seulement)', // i18n-ignore
   'planner.transat.flies': 'Vol offert cette saison · jours non publiés', // i18n-ignore
   'planner.transat.credit': 'Air Transat : sources indiquées pour chaque route.', // i18n-ignore
-  'settings.transat': 'Afficher aussi les vols d’Air Transat', // i18n-ignore
-  'settings.transatHint': 'Ajoute les routes et les jours d’Air Transat tirés de pages publiques. Non affilié à Air Transat; vérifiez airtransat.com avant de voyager.', // i18n-ignore
+  'settings.transatHint': 'Les routes, les jours et les heures d’Air Transat viennent de pages publiques. Routes n’est pas affilié à Air Transat; vérifiez airtransat.com avant de voyager.', // i18n-ignore
   'settings.benefits': 'Mon rabais', // i18n-ignore
-  'settings.benefitsHint': 'Un seul transporteur à la fois : les vols d’Air Canada et d’Air Transat ne sont jamais combinés dans un même voyage. Air Transat ici active ses vols, sauf choix contraire ci-dessus.', // i18n-ignore
-  'settings.transatFollow': 'Suivre mon réglage de rabais', // i18n-ignore
+  'settings.benefitsHint': 'Un seul transporteur à la fois : les recherches, les résultats et Rencontre n’utilisent que ce transporteur. Les vols d’Air Canada et d’Air Transat ne sont jamais combinés dans un même voyage.', // i18n-ignore
   'settings.benefit.AC': 'Air Canada', // i18n-ignore
   'settings.benefit.TS': 'Air Transat', // i18n-ignore
 };

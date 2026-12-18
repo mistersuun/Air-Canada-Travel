@@ -38,8 +38,6 @@ export interface Prefs {
   favourites: string[];
   /** When trips were last exported (ISO), or null. Drives the backup reminder. */
   lastBackupAt: string | null;
-  /** Show Air Transat flights: true / false when chosen in Settings, null = follow `benefitAirlines`. */
-  showTransat: boolean | null;
   /** "My discount": the one airline this traveller's benefit is on (a one-item list of an IATA code). */
   benefitAirlines: string[];
 }
@@ -66,7 +64,6 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   listingHours: DEFAULT_LISTING_HOURS,
   favourites: [] as string[],
   lastBackupAt: null,
-  showTransat: null,
   benefitAirlines: ['AC'] as string[],
 }) as Readonly<Prefs>;
 
@@ -126,7 +123,6 @@ export function sanitizePrefs(raw: unknown): Prefs {
     favourites: favs,
     lastBackupAt: typeof r['lastBackupAt'] === 'string' && !Number.isNaN(Date.parse(r['lastBackupAt']))
       ? new Date(r['lastBackupAt']).toISOString() : d.lastBackupAt,
-    showTransat: typeof r['showTransat'] === 'boolean' ? r['showTransat'] : null,
     benefitAirlines: sanitizeBenefits(r['benefitAirlines']),
   };
 }
@@ -175,8 +171,8 @@ export class PrefsService {
   readonly language = computed(() => this.state().language);
   readonly timeFormat = computed(() => this.state().timeFormat);
   readonly listingHours = computed(() => this.state().listingHours);
-  /** Air Transat flights are shown: the Settings toggle, else whether Air Transat is among the benefit airlines. */
-  readonly transatOn = computed(() => this.state().showTransat ?? this.state().benefitAirlines[0] === 'TS');
+  /** The discount is Air Transat: its flights are the ones searched everywhere. (An old `showTransat` choice is ignored.) */
+  readonly transatOn = computed(() => this.state().benefitAirlines[0] === 'TS');
   readonly favourites = computed(() => this.state().favourites, {
     equal: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
   });

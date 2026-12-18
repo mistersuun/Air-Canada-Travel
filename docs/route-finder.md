@@ -256,19 +256,24 @@ and destination pages use `findItineraries`, never this network.
 Direction: the rows are **into** the places Air Canada does not fly to. A way
 home (/search/SEZ/YUL) has no partner legs yet.
 
-## Air Transat (optional, a separate airline, IATA TS)
+## Air Transat (a separate airline, IATA TS)
 
-**One discount per person.** People normally have one airline's discount, so Air Canada and Air Transat flights
-are **never combined**: not in one itinerary, not in one person's Meet up round trip. Air Transat never enters the
-route finder. It shows as its own, clearly labelled "Air Transat" section (nonstop rows) next to the Air Canada
-results, plus a small text chip on Air Canada views ("Air Transat also flies this route", `ui/transat-also.component.ts`)
-that jumps to that section. Air Canada results stay pure Air Canada.
+**One discount per person: "My discount" = Air Canada (default) or Air Transat.** It is a single radio in Settings
+(prefs `benefitAirlines`, a one-item list; an old store holding both keeps Air Canada; the retired "also show Air
+Transat" switch `showTransat` is ignored). Everything uses only the chosen airline and the two are never combined
+in one itinerary, one person's Meet up round trip, or a trip:
 
-Off by default. Turned on by Settings → "Also show Air Transat flights", or by choosing Air Transat as "My discount"
-(prefs `benefitAirlines`, a one-item list; an old store holding both keeps Air Canada; `showTransat` is `null` until
-the traveller touches the switch, then it wins; "Use my discount setting" puts it back to `null`). With it off
-nothing is fetched, nothing is installed and every screen is as before (asserted by `e2e/transat.spec.ts` and
-`transat.spec.ts`).
+- Air Canada discount: the route finder, results and Meet up are Air Canada only (exactly as without Air Transat).
+- Air Transat discount: `TransatService` installs the timed rows as the network the route finder searches
+  (`setPrimarySource` in `planner/route-finder.ts`): only Air Transat nonstops; Air Canada schedules and partner legs
+  are not used. Meet up uses Air Transat rows for that person.
+- One cross-airline hint, `ui/transat-also.component.ts`: a text chip "Air Transat also flies this route" (or "Air
+  Canada also flies this route") on the destination and search pages, only when the data has exactly that pair.
+  Tapping it opens a short read-only list of the other airline's nonstop flights (confidence, source, the
+  not-affiliated notice). It never adds to a plan or trip.
+
+Not built yet (kept out for simplicity): with an Air Transat discount the calendar's day dots, the trip planner and
+Reach still read Air Canada data; Air Transat day-level (pattern / route) rows are listed in the chip only.
 
 **Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
 terms forbid automated extraction, so rows are read by a person from public
@@ -301,19 +306,19 @@ The first operating day of a row is the first matching weekday on or after the s
 compare `checked` against the file's own newest date, never the real clock, so CI does not go red with time.
 
 **Carrier model.** `schedules.json` is untouched (all Air Canada). Air Transat lives in its own store
-(`planner/transat.ts`), loaded lazily by `TransatService` (ngsw `places` lazy group) only while on. Meet up reads
-the rows directly: a person with an Air Transat discount sees Air Transat nonstops only, a person with an Air
-Canada discount sees Air Canada only (`MeetSide.carrier`, one value; links carry format version 2).
+(`planner/transat.ts`), loaded lazily by `TransatService` (ngsw `places` lazy group) when the chip or an Air Transat
+discount needs it. Meet up reads the rows directly: a person with an Air Transat discount sees Air Transat nonstops
+only, a person with an Air Canada discount sees Air Canada only (`MeetSide.carrier`, one value; links carry format
+version 2). Pairs of people are matched, including meeting at one person's home airport (only the other flies).
 
 **Bundle.** All Air Transat text lives in `planner/transat-text.ts` (EN + fr-CA, `tt()`), not in the main
 catalogues, and Settings itself is a deferred chunk (with a loading placeholder and an error state that offers
-Retry; the chunk is covered by the ngsw `/*.js` prefetch), so the feature adds nothing to the initial bundle. On
+Reload (a failed module import is remembered by the page); the chunk is covered by the ngsw `/*.js` prefetch), so the feature adds nothing to the initial bundle. On
 Reach the card lists the rows into airports within 150 km of the place.
 
 **Pattern and route rows are day-level availability.** They show the weekdays and "Times not published"
-(`ui/transat-card.component.ts`) on the destination page, the search results (for the From → To pair) and the
-calendar (for the home hub and the destination), and the calendar legend gains an "Air Transat (days only)"
-marker. Timed rows show the flight, local times and `+1` for an overnight arrival.
+(`ui/transat-card.component.ts`, inside the chip's list). Timed rows show the flight, local times and `+1` for an
+overnight arrival.
 
 **Display rules.** Air Transat text says "Air Transat" in words (never colour alone), links to airtransat.com
 (never the Air Canada flight page), and has no live status. The bilingual notice "Routes is not affiliated

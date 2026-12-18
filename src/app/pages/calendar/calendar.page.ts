@@ -18,11 +18,6 @@ import { dayLabel, isOutside } from '../../ui/format';
 import { calendarPath, destPath, planPath } from '../../ui/links';
 import { SegComponent, type SegOption } from '../../ui/seg.component';
 import { StayChipsComponent } from '../../ui/stay-chips.component';
-import { TransatCardComponent } from '../../ui/transat-card.component';
-import { TransatAlsoComponent } from '../../ui/transat-also.component';
-import { tt } from '../../planner/transat-text';
-import { TransatService } from '../../planner/transat.service';
-import { TRANSAT_CODE } from '../../planner/transat';
 import { breakLegend } from '../../trips/engine/busy-signals';
 import { findDestination } from '../../utils/airports';
 import { diffDays, monthKeys, monthOf, weekdayLetters } from '../../utils/time';
@@ -75,7 +70,7 @@ function writeLegendOpen(open: boolean): void {
 @Component({
   selector: 'app-calendar-page',
   standalone: true,
-  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent, TransatCardComponent, TransatAlsoComponent],
+  imports: [HomeButtonComponent, IconComponent, DestRowComponent, CalMonthComponent, CalListMonthComponent, BreakSourcesComponent, SegComponent, StayChipsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wash" aria-hidden="true"></div>
@@ -179,9 +174,6 @@ function writeLegendOpen(open: boolean): void {
             </div>
           }
 
-          <app-transat-also [from]="state.hub()" [to]="d.code" />
-          <app-transat-card [code]="state.hub()" [other]="d.code" [fmt]="state.timeFormat()" />
-
           <footer class="ft">
             <div class="ft__r">
               <p class="pe tn" aria-live="polite" data-peek>
@@ -199,7 +191,6 @@ function writeLegendOpen(open: boolean): void {
                     <li><i class="dm dm--dotted" aria-hidden="true"></i>{{ t('planner.legend.conn') }}</li>
                     <li><span class="lg__dash" aria-hidden="true">–</span>{{ t('planner.legend.none') }}</li>
                     <li><i class="lg__hatch dm--hatch" aria-hidden="true"></i>{{ t('planner.legend.unpublished') }}</li>
-                    @if (transat.enabled()) { <li data-legend-transat><span class="lg__ts" aria-hidden="true">{{ tsCode }}</span>{{ tt('planner.transat.legend') }}</li> }
                     <li><i class="lg__m lg__m--h" aria-hidden="true"></i>{{ t('planner.legend.holiday') }}</li>
                     <li><i class="lg__m lg__m--b" aria-hidden="true"></i>{{ breakLegend() ?? t('planner.legend.break') }}</li>
                   </ul>
@@ -387,7 +378,6 @@ function writeLegendOpen(open: boolean): void {
     .lg__l { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
     .lg__l li { display: flex; align-items: center; gap: 8px; }
     .lg__l .dm { margin: 0; flex: none; }
-    .lg__ts { display: inline-block; min-width: 14px; font-size: 10px; font-weight: 700; text-align: center; border: 1px solid var(--ink-2); border-radius: 4px; padding: 0 2px; }
     .lg__dash { width: 14px; text-align: center; font-weight: 650; }
     .lg__hatch { display: inline-block; width: 14px; height: 12px; border-radius: 3px; border: 1px solid var(--hair); }
     .lg__m { display: inline-block; width: 7px; height: 7px; margin: 0 3.5px; border-radius: 50%; box-sizing: border-box; flex: none; }
@@ -422,10 +412,7 @@ function writeLegendOpen(open: boolean): void {
 })
 export class CalendarPage {
   protected readonly t = t;
-  protected readonly tt = tt;
   protected readonly state = inject(AppStateService);
-  protected readonly transat = inject(TransatService);
-  protected readonly tsCode = TRANSAT_CODE;
   private readonly router = inject(Router);
   private readonly recent = inject(RecentService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

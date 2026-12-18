@@ -16,11 +16,10 @@ export const TRANSAT_FETCH = new InjectionToken<() => Promise<unknown>>('TRANSAT
 export type TransatStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 /**
- * Lazy loader for the optional Air Transat timetable (transat.json, a lazy
- * service-worker group). Nothing is fetched while the traveller has Air
- * Transat off (Settings, or "Air Transat" among their benefit airlines).
- * While it is on the rows are installed for the route finder; turning it off
- * clears them, so the app behaves exactly as before.
+ * Lazy loader for the Air Transat timetable (transat.json, a lazy service-worker group). It loads when something
+ * needs it: the "also flies here" chip (Air Canada discount) or, when Air Transat is the traveller's discount,
+ * everywhere (the rows are then installed as the network the route finder searches; turning that off puts Air
+ * Canada back). Nothing about the traveller is sent: it is one static file.
  */
 @Injectable({ providedIn: 'root' })
 export class TransatService {
@@ -31,37 +30,35 @@ export class TransatService {
   private pending: Promise<boolean> | null = null;
 
   readonly status = this.statusSig.asReadonly();
-  /** True when the traveller wants Air Transat flights. */
+  /** True when Air Transat is the traveller's discount (its flights replace Air Canada's in searches). */
   readonly enabled = this.prefs.transatOn;
-  /** The rows to show: empty while off. */
+  /** The rows once loaded (empty before). */
   readonly rows = this.rowsSig.asReadonly();
 
   constructor() {
     effect(() => {
-      if (this.enabled()) void this.ensureLoaded();
-      else {
+      if (this.enabled()) {
+        installTransat(this.all ?? []);
+        void this.ensureLoaded();
+      } else {
         installTransat(null);
-        this.rowsSig.set([]);
       }
     });
     const win = inject(DOCUMENT).defaultView;
     if (win) {
-      const onOnline = () => { if (this.enabled() && this.statusSig() === 'error') void this.ensureLoaded(true); };
+      const onOnline = () => { if (this.statusSig() === 'error' && (this.enabled() || this.wanted)) void this.ensureLoaded(true); };
       win.addEventListener('online', onOnline);
       inject(DestroyRef).onDestroy(() => win.removeEventListener('online', onOnline));
     }
   }
 
   private all: readonly TransatRow[] | null = null;
+  private wanted = false;
 
-  /** Loads the file once (only while on); resolves true when its rows are installed. Never rejects. */
+  /** Loads the file once; resolves true when its rows are available. Never rejects. */
   ensureLoaded(retry = false): Promise<boolean> {
-    if (!this.enabled()) return Promise.resolve(false);
-    if (this.all) {
-      installTransat(this.all);
-      this.rowsSig.set(this.all);
-      return Promise.resolve(true);
-    }
+    this.wanted = true;
+    if (this.all) return Promise.resolve(true);
     if (this.statusSig() === 'error' && !retry && !this.pending) return Promise.resolve(false);
     this.pending ??= (async () => {
       this.statusSig.set('loading');
@@ -69,10 +66,8 @@ export class TransatService {
         const file = decodeTransat(await this.fetcher());
         if (!file) throw new Error('bad transat.json');
         this.all = file.rows;
-        if (this.enabled()) {
-          installTransat(file.rows);
-          this.rowsSig.set(file.rows);
-        }
+        this.rowsSig.set(file.rows);
+        if (this.enabled()) installTransat(file.rows);
         this.statusSig.set('ready');
         return true;
       } catch {

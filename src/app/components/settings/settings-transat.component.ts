@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { BENEFIT_AIRLINES, PrefsService } from '../../state/prefs.service';
 
 /**
- * Settings: the optional Air Transat switch and "My discount" (one airline). A lazy chunk
+ * Settings: "My discount", one airline (Air Canada or Air Transat). A lazy chunk
  * (the sheet defers it), so the main bundle does not carry it.
  */
 @Component({
@@ -12,17 +12,8 @@ import { BENEFIT_AIRLINES, PrefsService } from '../../state/prefs.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
       <section class="grp" data-transat-settings>
-    <p class="ui-label">{{ tt('planner.transat.name') }}</p>
-    <label class="row" for="settings-transat">
-      <span class="row__tx"><span class="nm">{{ tt('settings.transat') }}</span><span class="hint">{{ tt('settings.transatHint') }}</span></span>
-      <input id="settings-transat" type="checkbox" role="switch" class="switch" data-setting="transat"
-             [checked]="prefs.transatOn()" (change)="setTransat($event)">
-    </label>
-    @if (p().showTransat !== null) {
-      <button type="button" class="ui-link follow" (click)="followDiscount()" data-transat-follow>{{ tt('settings.transatFollow') }}</button>
-    }
     <fieldset class="field benefits">
-      <legend class="nm">{{ tt('settings.benefits') }}</legend>
+      <legend class="ui-label">{{ tt('settings.benefits') }}</legend>
       @for (a of benefitList; track a) {
         <label class="row" [for]="'settings-benefit-' + a">
           <span class="row__tx"><span class="nm">{{ benefitLabel(a) }}</span></span>
@@ -31,6 +22,7 @@ import { BENEFIT_AIRLINES, PrefsService } from '../../state/prefs.service';
         </label>
       }
       <span class="hint">{{ tt('settings.benefitsHint') }}</span>
+      <span class="hint" data-transat-notice>{{ tt('settings.transatHint') }}</span>
     </fieldset>
   </section>
   `,
@@ -41,20 +33,7 @@ import { BENEFIT_AIRLINES, PrefsService } from '../../state/prefs.service';
     .row__tx { display: grid; gap: 2px; }
     .nm { font-size: 15px; font-weight: 600; }
     .hint { font-size: 13px; color: var(--ink-2); }
-    .switch {
-      appearance: none; flex: none; width: 50px; height: 30px; margin: 0; border-radius: 999px;
-      background: color-mix(in srgb, var(--ink-2) 70%, var(--ink-3)); position: relative; cursor: pointer;
-      transition: background var(--dur-fast) var(--ease-out);
-    }
-    .switch::after {
-      content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
-      background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
-      transition: transform var(--dur-fast) var(--ease-out);
-    }
     .radio { flex: none; width: 24px; height: 24px; margin: 0 13px; accent-color: var(--teal); cursor: pointer; }
-    .follow { justify-self: start; min-height: 44px; }
-    .switch:checked { background: var(--teal); }
-    .switch:checked::after { transform: translateX(20px); }
   `],
 })
 export class SettingsTransatComponent {
@@ -65,14 +44,6 @@ export class SettingsTransatComponent {
 
   protected benefitLabel(code: string): string {
     return code === 'TS' ? tt('settings.benefit.TS') : tt('settings.benefit.AC');
-  }
-
-  protected setTransat(e: Event): void {
-    this.prefs.update({ showTransat: (e.target as HTMLInputElement).checked });
-  }
-
-  protected followDiscount(): void {
-    this.prefs.update({ showTransat: null });
   }
 
   /** One discount airline at a time (Air Canada and Air Transat flights are never combined). */

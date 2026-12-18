@@ -4,7 +4,7 @@ import type { shell as en } from '../en/shell';
 export const shell: Translation<typeof en> = {
   'shell.skip': 'Passer au contenu',
   'shell.settings.loading': 'Chargement des réglages…',
-  'shell.settings.failed': 'Impossible de charger les réglages. Vérifiez votre connexion et réessayez.',
+  'shell.settings.failed': 'Impossible de charger les réglages. Vérifiez votre connexion, puis rechargez la page.',
   'shell.data.failed': 'Impossible de charger les horaires des vols. Les résultats sont vides; les vols ne sont pas annulés.',
   'shell.data.loading': 'Chargement des horaires des vols. Les résultats restent vides en attendant.',
   'shell.data.ready': 'Horaires des vols prêts.',

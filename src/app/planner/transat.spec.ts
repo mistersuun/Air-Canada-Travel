@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resetScheduleSource, setScheduleSource } from '../data/schedule-index';
 import { addDays } from '../utils/time';
 import { greatCircleKm } from '../utils/geo';
+import { rec, route } from '../data/testing/schedule-fixtures';
 import { findRoutes, resetRouteMemo } from './route-finder';
 import {
   TRANSAT_STALE_DAYS, decodeTransat, installTransat, installedTransat, transatAt, transatBetween, transatDayNames, transatLeg,
-  transatOperatesOn, transatPair, transatRowProblem, transatStale, type TransatRow,
+  transatLegs, transatOperatesOn, transatPair, transatRowProblem, transatStale, transatVersion, type TransatRow,
 } from './transat';
 
 afterEach(() => {
@@ -144,16 +145,43 @@ describe('legs', () => {
     expect(leg.depLocal).toBe('09:00');
     expect(leg.durationMin).toBeGreaterThan(0);
   });
+  it('makes legs only from timed rows, on the days they operate', () => {
+    expect(transatLegs([PATTERN], '2026-12-14', 1, 3)).toEqual([]);
+    expect(transatLegs([TIMED], '2026-12-14', 1, 3).map(l => l.dateKey)).toEqual(['2026-12-13', '2026-12-15']);
+  });
 });
 
 describe('route finder', () => {
-  it('never offers Air Transat in Air Canada results: one discount per person, so no mixed itineraries', () => {
-    setScheduleSource([]);
+  const ac = route('YUL', 'CUN', rec('AC1', '08:00', '12:00', '2026-12-01', '2027-04-30'));
+  const opts = { maxLegs: 3 };
+
+  it('with an Air Transat discount only Air Transat timed flights are searched; with Air Canada, only Air Canada', () => {
+    setScheduleSource([ac, route('CUN', 'YYZ', rec('AC2', '14:00', '17:00', '2026-12-01', '2027-04-30'))]);
+    const base = findRoutes('YUL', 'CUN', '2026-12-15', opts);
+    expect(base.every(i => i.legs.every(l => l.carrier === 'AC'))).toBe(true);
     installTransat([TIMED, PATTERN]);
-    for (const [o, d] of [['YUL', 'CUN'], ['YUL', 'LPA']] as const) {
-      expect(findRoutes(o, d, '2026-12-15', { maxLegs: 3 }).filter(i => i.legs.some(l => l.carrier !== 'AC'))).toEqual([]);
-    }
-    expect(installedTransat()).toHaveLength(2);
+    const v = transatVersion();
+    const ts = findRoutes('YUL', 'CUN', '2026-12-15', opts);
+    expect(ts.map(i => i.key)).toEqual(['TS201']);
+    expect(ts.every(i => i.legs.every(l => l.carrier === 'TS'))).toBe(true);
+    // AC flights are not offered, and a TS flight never joins an AC one (YUL-CUN-YYZ would need AC2).
+    expect(findRoutes('YUL', 'YYZ', '2026-12-15', opts)).toEqual([]);
+    installTransat(null);
+    expect(transatVersion()).toBe(v + 1);
+    expect(findRoutes('YUL', 'CUN', '2026-12-15', opts).map(i => i.key)).toEqual(base.map(i => i.key));
+  });
+
+  it('an empty Air Transat list (still loading) searches nothing, not Air Canada', () => {
+    setScheduleSource([ac]);
+    installTransat([]);
+    expect(findRoutes('YUL', 'CUN', '2026-12-15', opts)).toEqual([]);
+  });
+
+  it('never builds legs from route or pattern rows', () => {
+    setScheduleSource([]);
+    installTransat([PATTERN, { from: 'YUL', to: 'AUA', validFrom: '2026-12-12', validTo: '2027-03-27', source: 'https://example.com/r', checked: '2026-12-17', confidence: 'route' }]);
+    expect(findRoutes('YUL', 'LPA', '2026-12-12', opts)).toEqual([]);
+    expect(findRoutes('YUL', 'AUA', '2026-12-14', opts)).toEqual([]);
   });
 });
 

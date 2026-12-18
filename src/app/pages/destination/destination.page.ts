@@ -45,7 +45,6 @@ import { EventsCardComponent } from '../../events/events-card.component';
 import { FestivalsCardComponent } from '../../festivals/festivals-card.component';
 import { ThingsCardComponent } from '../../things/things-card.component';
 import { ThingsService, hasThingsFile } from '../../things/things';
-import { TransatCardComponent } from '../../ui/transat-card.component';
 import { TransatAlsoComponent } from '../../ui/transat-also.component';
 import { DestReferenceComponent } from '../../reference/dest-reference.component';
 import { historyFor, recordAria, recordTag, type HistoryCounts } from '../../trips/engine/track-record';
@@ -96,7 +95,7 @@ const AC_URL = 'https://www.aircanada.com/';
   imports: [
     RouterLink, IconComponent, SegComponent, RouteMapComponent, DestPhotoComponent, DestTimelineComponent,
     DayCountStripComponent, StayChipsComponent, DestTripActionsComponent, DestCompareButtonComponent, DestHomeByComponent, ProvenanceTagComponent, DestClimateComponent, DestForecastComponent, DestWeatherLineComponent,
-    DestReferenceComponent, TransatCardComponent, TransatAlsoComponent, EventsCardComponent, FestivalsCardComponent, ThingsCardComponent,
+    DestReferenceComponent, TransatAlsoComponent, EventsCardComponent, FestivalsCardComponent, ThingsCardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -322,7 +321,6 @@ const AC_URL = 'https://www.aircanada.com/';
           </ul>
         }
         <app-transat-also [from]="state.hub()" [to]="code()" />
-        <app-transat-card [code]="code()" [fmt]="state.timeFormat()" />
       </section>
 
       <section class="card ret" [class.is-empty]="!retItems().length" [class.m-hide]="tab() !== 'returns'" aria-labelledby="ret-h">

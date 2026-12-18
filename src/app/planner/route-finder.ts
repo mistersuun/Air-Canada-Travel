@@ -575,15 +575,33 @@ const NET_MAX = 16;
 const MEMO_MAX = 500;
 let memoVersion = -1;
 let memoPartners = -1;
+let memoPrimary = -1;
 const nets = new Map<string, LegNetwork>();
 const memo = new Map<string, readonly RouteItinerary[]>();
 
+/**
+ * When the traveller's discount is on another airline (Air Transat), that airline's legs ARE the network: Air Canada
+ * schedules and partner legs are not used, so airlines are never combined in one itinerary. Null: Air Canada.
+ */
+export interface PrimarySource {
+  version(): number;
+  legs(dateKey: string, before: number, after: number): RouteLeg[];
+}
+let primary: PrimarySource | null = null;
+
+export function setPrimarySource(s: PrimarySource | null): void {
+  primary = s;
+}
+
+const primaryVersion = (): number => (primary ? primary.version() + 1 : 0);
+
 function invalidate(): void {
-  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion()) {
+  if (memoVersion !== scheduleVersion() || memoPartners !== partnersVersion() || memoPrimary !== primaryVersion()) {
     nets.clear();
     memo.clear();
     memoVersion = scheduleVersion();
     memoPartners = partnersVersion();
+    memoPrimary = primaryVersion();
   }
 }
 
@@ -592,9 +610,12 @@ export function networkFor(dateKey: string): LegNetwork {
   invalidate();
   let n = nets.get(dateKey);
   if (!n) {
-    n = scheduleNetwork(dateKey);
-    const partners = installedPartners();
-    if (partners.length) n = mergeNetworks(n, listNetwork(partnerLegs(partners, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
+    if (primary) n = listNetwork(primary.legs(dateKey, WINDOW_BEFORE, WINDOW_AFTER));
+    else {
+      n = scheduleNetwork(dateKey);
+      const partners = installedPartners();
+      if (partners.length) n = mergeNetworks(n, listNetwork(partnerLegs(partners, dateKey, WINDOW_BEFORE, WINDOW_AFTER)));
+    }
     nets.set(dateKey, n);
     if (nets.size > NET_MAX) nets.delete(nets.keys().next().value!);
   }

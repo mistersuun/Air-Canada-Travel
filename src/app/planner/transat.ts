@@ -10,17 +10,16 @@
  *  - 'pattern': route + weekdays + season only. Shown as day-level
  *    availability ("times not published"); never fed to the timed route
  *    finder, so no connection is ever built on a time we do not have.
- *  - 'timed': also a verified flight number and local times. Shown as nonstop flights in
- *    the Air Transat card and Meet up. Never fed to the route finder: people have one
- *    airline's discount, so Air Canada and Air Transat flights are never combined.
+ *  - 'timed': also a verified flight number and local times. With an Air Transat discount these become the
+ *    legs the route finder searches (and are the only legs: Air Canada and Air Transat are never combined);
+ *    with an Air Canada discount they are only listed, read-only, behind the "also flies this route" chip.
  *
- * The installed rows are empty unless the traveller turned Air Transat on
- * (TransatService installs and clears them), so with the toggle off the app
- * behaves exactly as without this file.
+ * The rows are installed as the network only while Air Transat is the traveller's discount (TransatService
+ * installs and clears them), so with an Air Canada discount the route finder behaves exactly as without this file.
  */
 import { airportTz } from '../utils/airports';
 import { MINUTE_MS, addDays, isDateKey, toUtcMs, weekdayIndex } from '../utils/time';
-import type { RouteLeg } from './route-finder';
+import { setPrimarySource, type RouteLeg } from './route-finder';
 
 export const TRANSAT_URL = 'data/transat.json';
 export const TRANSAT_SITE = 'https://www.airtransat.com/';
@@ -132,21 +131,41 @@ export function transatLeg(r: TransatRow, dateKey: string): RouteLeg {
   };
 }
 
+/** Legs of the timed rows on local dates D−before … D+after. Pattern and route rows never produce legs. */
+export function transatLegs(rows: readonly TransatRow[], dateKey: string, before: number, after: number): RouteLeg[] {
+  const out: RouteLeg[] = [];
+  for (let i = -before; i <= after; i++) {
+    const k = addDays(dateKey, i);
+    for (const r of rows) if (r.confidence === 'timed' && r.dep && r.arr && transatOperatesOn(r, k)) out.push(transatLeg(r, k));
+  }
+  return out;
+}
+
 // ── Installed rows ──────────────────────────────────────────────────────────
 
 let installed: readonly TransatRow[] = [];
+let version = 0;
 
-/** Installs the rows the traveller asked to see (null or []: none). */
+/**
+ * Makes Air Transat the network the route finder searches (the traveller's discount is Air Transat): its timed
+ * rows are the only legs. null puts Air Canada back. An empty list (still loading) searches nothing, not Air Canada.
+ */
 export function installTransat(rows: readonly TransatRow[] | null): void {
-  const next = rows ?? [];
-  if (next.length === 0 && installed.length === 0) return;
-  installed = next;
+  if (rows === null && installed.length === 0 && !active) return;
+  installed = rows ?? [];
+  active = rows !== null;
+  version++;
+  setPrimarySource(active ? { version: () => version, legs: (d, b, a) => transatLegs(installed, d, b, a) } : null);
 }
+let active = false;
 
 export function installedTransat(): readonly TransatRow[] {
   return installed;
 }
 
+export function transatVersion(): number {
+  return version;
+}
 /** Rows flying exactly from → to. */
 export function transatBetween(from: string, to: string, rows: readonly TransatRow[] = installed): TransatRow[] {
   return rows.filter(r => r.from === from && r.to === to);

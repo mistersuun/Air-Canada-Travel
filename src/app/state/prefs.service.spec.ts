@@ -22,34 +22,32 @@ describe('sanitizePrefs', () => {
     });
     expect(p).toEqual({
       hub: 'YVR', region: 'All', showConnections: false, theme: 'auto', language: 'auto', timeFormat: '12h',
-      minConnect: 90, maxLayover: 360, allowOvernight: false, listingHours: 72, favourites: ['LHR', 'ATH', 'DJT'], lastBackupAt: null, showTransat: null, benefitAirlines: ['AC'],
+      minConnect: 90, maxLayover: 360, allowOvernight: false, listingHours: 72, favourites: ['LHR', 'ATH', 'DJT'], lastBackupAt: null, benefitAirlines: ['AC'],
     });
   });
 
-  it('sanitizes the Air Transat toggle and the benefit airlines', () => {
-    expect(DEFAULT_PREFS.showTransat).toBeNull();
+  it('sanitizes "my discount": one airline, Air Canada unless it is only Air Transat', () => {
     expect(DEFAULT_PREFS.benefitAirlines).toEqual(['AC']);
-    expect(sanitizePrefs({ showTransat: true }).showTransat).toBe(true);
-    expect(sanitizePrefs({ showTransat: 'yes' }).showTransat).toBeNull();
     expect(sanitizePrefs({ benefitAirlines: ['TS', 'XX', 'AC', 'TS'] }).benefitAirlines).toEqual(['AC']);   // both stored: AC is primary
     expect(sanitizePrefs({ benefitAirlines: ['TS'] }).benefitAirlines).toEqual(['TS']);
     expect(sanitizePrefs({ benefitAirlines: ['XX'] }).benefitAirlines).toEqual(['AC']);
     expect(sanitizePrefs({ benefitAirlines: 'TS' }).benefitAirlines).toEqual(['AC']);
   });
 
-  it('turns Air Transat on by default only when it is among the benefit airlines, and an explicit choice wins', () => {
+  it('an old store with the retired "also show Air Transat" switch keeps Air Canada, and ignores the switch', () => {
+    const svc = setup(new MemoryStorage());
+    svc.update({ benefitAirlines: ['AC', 'TS'] });
+    expect(svc.transatOn()).toBe(false);
+    expect('showTransat' in sanitizePrefs({ showTransat: true })).toBe(false);
+  });
+
+  it('Air Transat is on exactly when it is the discount', () => {
     const svc = setup(new MemoryStorage());
     expect(svc.transatOn()).toBe(false);
     svc.update({ benefitAirlines: ['TS'] });
     expect(svc.transatOn()).toBe(true);
-    svc.update({ showTransat: false });
+    svc.update({ benefitAirlines: ['AC'] });
     expect(svc.transatOn()).toBe(false);
-    svc.update({ benefitAirlines: ['AC'], showTransat: true });
-    expect(svc.transatOn()).toBe(true);
-    svc.update({ showTransat: null });   // "Use my discount setting": back to following the discount airline
-    expect(svc.transatOn()).toBe(false);
-    svc.update({ benefitAirlines: ['TS'] });
-    expect(svc.transatOn()).toBe(true);
   });
 
   it('defaults the listing window to 48h and rejects other values', () => {

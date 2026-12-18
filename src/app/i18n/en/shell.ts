@@ -4,7 +4,7 @@ import type { Messages } from '../catalogue';
 export const shell = {
   'shell.skip': 'Skip to content',
   'shell.settings.loading': 'Loading settings…',
-  'shell.settings.failed': "Couldn't load Settings. Check your connection and try again.",
+  'shell.settings.failed': "Couldn't load Settings. Check your connection, then reload.",
   'shell.data.failed': "Couldn't load flight schedules. Results are empty, not cancelled.",
   'shell.data.loading': 'Still loading flight schedules. Results are empty until they arrive.',
   'shell.data.ready': 'Flight schedules ready.',

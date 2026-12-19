@@ -297,7 +297,7 @@ With an Air Transat discount the other surfaces follow the same rule: **never Ai
   flight list still read Air Canada schedules only; with an Air Transat discount each shows "This page shows Air Canada
   flights only. Your discount is Air Transat." (`ui/ac-only-note.component.ts`) instead of passing them off as Air Transat.
 
-**Data: `public/data/transat.json`, hand-curated, never scraped.** airtransat.com's
+**Data: `public/data/transat.json`, hand-curated (plus the optional weekly AeroDataBox rows below), never scraped.** airtransat.com's
 terms forbid automated extraction, so rows are read by a person from public
 pages (press releases, trade news) and each cites its `source` and `checked`
 date. `v: 1`, `rows[]`: `from`, `to`, `days` (ISO weekdays confirmed, `"36"`),
@@ -341,6 +341,69 @@ Reach the card lists the rows into airports within 150 km of the place.
 **Pattern and route rows are day-level availability.** They show the weekdays and "Times not published"
 (`ui/transat-card.component.ts`, inside the chip's list). Timed rows show the flight, local times and `+1` for an
 overnight arrival.
+
+### Live Air Transat data (AeroDataBox, optional)
+
+A weekly GitHub Actions job (`.github/workflows/update-transat.yml` → `scripts/build-transat-live.py`) adds
+**observed** Air Transat flights to `transat.json` from [AeroDataBox](https://aerodatabox.com/), a licensed
+flight-data API. It is **off until the owner adds an API key**: with no key the script prints
+"AERODATABOX_KEY not set, skipping", changes nothing and the run is green. It is build time only: no user data goes
+to AeroDataBox, and the app never calls it. airtransat.com is still never scraped.
+
+**API** ([docs](https://doc.aerodatabox.com/), OpenAPI for each marketplace in `/docs/openapi-*-v1.json`). Endpoint
+`GET /flights/airports/iata/{code}/{fromLocal}/{toLocal}` ("FIDS by local time range", **Tier 2 = 2 API units a
+call**). `fromLocal`/`toLocal` are `YYYY-MM-DDTHH:mm`; the range may not exceed **12 hours** (the script sends
+00:00–11:59 and 12:00–23:59 of each day). Parameters used: `direction=Departure`, `withLeg=true` (gives the arrival
+airport and its local time), `withCodeshared=false`, `withCancelled=false`, `withCargo=false`, `withPrivate=false`.
+Auth: **RapidAPI** (default) base `https://aerodatabox.p.rapidapi.com`, headers `X-RapidAPI-Key` and
+`X-RapidAPI-Host: aerodatabox.p.rapidapi.com`; **API.market** base `https://prod.api.market/api/v1/aedbx/aerodatabox`,
+header `x-api-market-key`. Pick with `AERODATABOX_PROVIDER` (`rapidapi` or `apimarket`).
+
+**Quota and calls.** Plans ([pricing](https://aerodatabox.com/pricing/)): Basic (free) 400 units a month, Pro
+($8 RapidAPI / $7.50 API.market) 5 000, Ultra 50 000. The Basic plan has 1 request a second (the script paces itself
+at 1.1 s and backs off on 429/5xx). Defaults: YUL, YYZ, YQB × 7 days × 2 windows = **42 calls = 84 units a run**; with
+at most 4 runs a month (the workflow skips a 5th Tuesday) that is **168 calls, 336 units a month, inside the free 400**.
+On a paid plan set the repository variable `AERODATABOX_DAYS` (max 14, then 28 calls an airport a run, 3 airports =
+168 units a run, about 730 units a month) and/or `AERODATABOX_AIRPORTS` (e.g. add YOW,YHZ,YVR).
+
+**Terms** ([aerodatabox.com/terms](https://aerodatabox.com/terms/)): data from free/trial plans must be attributed
+(§5.4: clearly visible, names AeroDataBox, links to its site); data from a paid plan needs no attribution and may be
+used commercially (§5.3). The app credits AeroDataBox in all cases. Caching is limited (§5.5: do not keep copies of
+the contents beyond 7 days; §5.2: no permanent copies / databases of the raw contents). The script therefore never
+stores a response: only the aggregated weekly pattern (flight, route, weekdays, local times, observed dates) is kept
+as a derived work, shown to end users only. This is a judgement call for the owner: if you want to be strictly
+inside §5.2 / §5.5, ask AeroDataBox, or keep it off. Data is "informational only, may be delayed, incomplete or
+inaccurate" (§4.4), which is what the app's notice says too. The app does not claim a partnership (§5.7).
+
+**What a live row is.** `origin: "aerodatabox"`, `confidence: "timed"`, `source: https://aerodatabox.com/`,
+`checked` = run date. Only flights Air Transat operates (no codeshares, no cargo, no cancelled). One row per flight
+number + route + local times + UTC offsets: `days` are the weekdays seen, `validFrom`/`validTo` are the first and last
+date seen (**never extrapolated**; a flight seen once gets that one weekday), `arrDay` is the arrival date minus the
+departure date. Offsets are part of the key, so a row never spans a clock change (it is split there). Rows whose
+destination is not in `airports.json`, or whose block time does not fit the distance, are skipped and logged.
+
+**Merge rules** (`merge_rows`). Window = tomorrow … tomorrow+N−1.
+- For a route with live flights in the window, stored rows for that route (curated or older live) lose those dates:
+  a row inside the window goes, one crossing an edge is cut (the cut end is flagged `…Inferred` on curated rows and
+  restarts on the first weekday the row operates), one spanning the window is split in two.
+- A route with **no** live flights keeps every stored row: absence in a short window is not a cancellation.
+- Rows outside the window stay. Old live rows are dropped once they end before the run date.
+- Fails loudly (non-zero exit, nothing written, the file is replaced atomically only at the end) on any HTTP, quota
+  or schema error, or if no Air Transat departure is found at all.
+
+**UI.** Where a row's source is shown (Air Transat card, compare, calendar, Meet up results footer) a live row says
+"Flight data: AeroDataBox, updated {date}" / « Données de vol : AeroDataBox, mises à jour le {date} »; Settings →
+Data credits names AeroDataBox with a link and keeps the not-affiliated notice.
+
+**Turn it on** (GitHub Actions secret, not Netlify: it runs at build time in Actions):
+1. Create an AeroDataBox key: subscribe to the free Basic plan on [RapidAPI](https://rapid.aerodatabox.com/) or
+   [API.market](https://apimarket.aerodatabox.com/) and copy the key.
+2. GitHub repository → Settings → Secrets and variables → Actions → *New repository secret* `AERODATABOX_KEY`.
+3. Only for API.market: *Variables* tab → `AERODATABOX_PROVIDER` = `apimarket` (default is `rapidapi`). Optional:
+   `AERODATABOX_DAYS`, `AERODATABOX_AIRPORTS`.
+4. Actions → "Update Air Transat Schedule" → *Run workflow* once by hand, and check the summary.
+Run locally: `AERODATABOX_KEY=… python3 scripts/build-transat-live.py --dry-run`. Tests (no network):
+`python3 -m pytest scripts/tests/test_build_transat_live.py`.
 
 **Display rules.** Air Transat text says "Air Transat" in words (never colour alone), links to airtransat.com
 (never the Air Canada flight page), and has no live status. The bilingual notice "Routes is not affiliated

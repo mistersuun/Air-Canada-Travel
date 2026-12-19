@@ -49,6 +49,7 @@ The app reads small JSON files from `public/data/`, built by Python scripts in `
 | --- | --- | --- | --- |
 | `schedules.json` | Flights per route from the Air Canada Vacations "Where we fly" PDFs, with coverage dates | `fetch-schedules.py` | `update-schedules.yml`, Mondays 06:00 |
 | `route-network.json` | Routes flown from the hubs that the PDFs leave out (Wikipedia, OurAirports; no times) | `fetch-route-network.py` | `update-schedules.yml` |
+| `transat.json` | Air Transat (TS) routes and flights: hand-curated rows from public pages, plus rows observed weekly in AeroDataBox departure boards (`origin: "aerodatabox"`). The weekly part is **off until you add the `AERODATABOX_KEY` secret** (see [Live Air Transat data](docs/route-finder.md#live-air-transat-data-aerodatabox-optional)) | `build-transat-live.py` | `update-transat.yml`, Tuesdays 07:23 (a green no-op without the key) |
 | `advisories.json` | Government of Canada travel advice levels | `build-advisories.py` | `update-reference-data.yml`, Mondays 07:30 |
 | `fx.json` | ECB reference rates via Frankfurter (CAD base) | `build-fx.py` | `update-reference-data.yml` |
 | `holidays.json` | Public holidays (Nager.Date), this year and next | `build-holidays.py` | `update-reference-data.yml` |

@@ -8,7 +8,7 @@ import { HUBS } from '../data/destinations';
 import { shareOrCopy } from '../group/share-link';
 import { placeFromDestination } from '../places/place';
 import { TRANSAT_FETCH } from '../planner/transat.service';
-import { TRANSAT_HOST, TRANSAT_SITE, decodeTransat, type TransatRow } from '../planner/transat';
+import { TRANSAT_HOST, TRANSAT_LIVE_SITE, TRANSAT_SITE, decodeTransat, type TransatRow } from '../planner/transat';
 import { tt } from '../planner/transat-text';
 import { AppStateService } from '../state/app-state.service';
 import { PrefsService } from '../state/prefs.service';
@@ -285,7 +285,7 @@ interface CardView {
               }
               @if (r.truncated) { <p class="hint" role="note" data-meet-truncated>{{ mt('meetup.truncated', { scanned: r.scanned, total: r.candidates }) }}</p> }
             </div>
-            <p class="hint" role="note" data-meet-foot>{{ mt('meetup.foot') }}@if (r.usesTs) { <span data-meet-ts> {{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="tsSite" target="_blank" rel="noopener noreferrer">{{ tsHost }}</a></span> }</p>
+            <p class="hint" role="note" data-meet-foot>{{ mt('meetup.foot') }}@if (r.usesTs) { <span data-meet-ts> {{ tt('planner.transat.notAffiliated') }} <a class="ui-link" [href]="tsSite" target="_blank" rel="noopener noreferrer">{{ tsHost }}</a></span> }@if (r.liveChecked; as lc) { <span data-meet-live> {{ tt('planner.transat.live', { date: liveDate(lc) }) }} (<a class="ui-link" [href]="liveSite" target="_blank" rel="noopener noreferrer">{{ liveHost }}</a>).</span> }</p>
           }
         }
       }
@@ -400,6 +400,11 @@ export class MeetupPage {
   protected readonly maxDays = DEFAULT_DAYS;
   protected readonly tsSite = TRANSAT_SITE;
   protected readonly tsHost = TRANSAT_HOST;
+  protected readonly liveSite = TRANSAT_LIVE_SITE;
+  protected readonly liveHost = 'aerodatabox.com'; // i18n-ignore
+  protected liveDate(key: string): string {
+    return formatKey(key, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
   protected readonly airportDisplayName = airportDisplayName;
   /** Airport suggestions: the hubs and every airport with published flights. */
   protected readonly airportCodes: readonly string[] = [...new Set([...HUBS.map(h => h.code), ...getRouteSchedules().map(r => r.originCode)])].sort();

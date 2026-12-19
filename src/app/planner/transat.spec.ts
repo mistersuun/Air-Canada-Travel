@@ -7,7 +7,7 @@ import { rec, route } from '../data/testing/schedule-fixtures';
 import { findRoutes, resetRouteMemo } from './route-finder';
 import {
   TRANSAT_STALE_DAYS, decodeTransat, installTransat, installedTransat, transatAt, transatBetween, transatDayNames, transatLeg,
-  transatLegs, transatOperatesOn, transatPair, transatRowProblem, transatStale, transatVersion, type TransatRow,
+  transatLegs, transatLive, transatOperatesOn, transatPair, transatRowProblem, transatStale, transatVersion, type TransatRow,
 } from './transat';
 
 afterEach(() => {
@@ -31,15 +31,16 @@ describe('public/data/transat.json', () => {
 
   it('uses airports that exist, https sources and sane check dates (against the file\'s own newest date, not the clock)', () => {
     // No real clock: the 180-day staleness is a UI tag (transat-card), so this suite never goes red with time.
-    const newest = raw.rows.map(r => r.checked).sort().at(-1)!;
-    const today = newest;
+    // Live rows (weekly AeroDataBox job) are re-dated each run, so the file's age is that of its curated rows.
+    const newest = raw.rows.filter(r => !r.origin).map(r => r.checked).sort().at(-1)!;
+    const today = raw.rows.map(r => r.checked).sort().at(-1)!;
     for (const r of raw.rows) {
       const id = `${r.from}-${r.to}`;
       expect(IATA.has(r.from), id).toBe(true);
       expect(IATA.has(r.to), id).toBe(true);
       expect(r.source.startsWith('https://'), id).toBe(true);
       expect(r.checked <= today, `${id} checked in the future`).toBe(true);
-      expect(transatStale(r, addDays(newest, 30)), `${id} was checked ${r.checked}: rows in one file are checked together`).toBe(false);
+      expect(r.origin === 'aerodatabox' || transatStale(r, addDays(newest, 30)), `${id} was checked ${r.checked}: rows in one file are checked together`).toBe(false);
       expect((r.days ?? '').split('').every(d => '1234567'.includes(d)), id).toBe(true);
       expect(r.confidence === 'route' ? r.days === undefined : !!r.days, id).toBe(true);
     }
@@ -73,7 +74,8 @@ describe('public/data/transat.json', () => {
   });
 
   it('keeps timed rows clear of the clock changes (a fixed local time is only right inside one offset)', () => {
-    for (const r of raw.rows.filter(x => x.confidence === 'timed')) {
+    // Live rows are split by the job at the offsets it observed, so they may start on a change day.
+    for (const r of raw.rows.filter(x => x.confidence === 'timed' && !x.origin)) {
       // Barcelona starts 27 Oct (the source's effective date) and so spans Canada's 1 Nov change: the page publishes
       // local times and the conversion uses each airport's own zone, so only the block time shifts (checked above).
       const keys = r.to === 'BCN' || r.from === 'BCN' ? ['2027-03-14', '2027-03-28'] : ['2026-11-01', '2027-03-14', '2027-03-28'];
@@ -106,6 +108,10 @@ describe('rows', () => {
     expect(transatRowProblem({ ...PATTERN, also: ['http://x'] })).toBe('also');
     expect(transatOperatesOn(ROUTE, '2026-12-14')).toBe(true);
     expect(transatOperatesOn(ROUTE, '2027-04-01')).toBe(false);
+    expect(transatRowProblem({ ...TIMED, origin: 'aerodatabox' })).toBeNull();
+    expect(transatRowProblem({ ...TIMED, origin: 'other' as 'aerodatabox' })).toBe('origin');
+    expect(transatLive({ origin: 'aerodatabox' })).toBe(true);
+    expect(transatLive({})).toBe(false);
     expect(transatRowProblem({ ...PATTERN, days: '8' })).toBe('days');
     expect(transatRowProblem({ ...PATTERN, days: '66' })).toBe('days');
     expect(transatRowProblem({ ...PATTERN, source: 'http://x' })).toBe('source');
@@ -191,12 +197,13 @@ describe('inferred dates', () => {
     expect(transatRowProblem({ ...PATTERN, validToInferred: 'yes' })).toBe('validToInferred');
   });
   it('every row whose source gives no end date is flagged (clock-change eves and season edges are our horizon, not the source\'s)', () => {
-    const noEnd = raw.rows.filter(r => r.validToInferred);
+    const curated = raw.rows.filter(r => !r.origin); // live rows state observed dates
+    const noEnd = curated.filter(r => r.validToInferred);
     expect(noEnd.length).toBeGreaterThan(10);
     // A row that stops the day before Canada's March clock change, or a route row that runs to the season edge we chose, is never a stated end.
-    for (const r of raw.rows.filter(x => x.validTo === '2027-03-13' || (x.confidence === 'route' && x.validTo === '2027-03-27'))) expect(r.validToInferred, `${r.from}-${r.to} ${r.flight ?? r.confidence}`).toBe(true);
+    for (const r of curated.filter(x => x.validTo === '2027-03-13' || (x.confidence === 'route' && x.validTo === '2027-03-27'))) expect(r.validToInferred, `${r.from}-${r.to} ${r.flight ?? r.confidence}`).toBe(true);
     // A row that starts on the day after a clock change is a continuation of a stated row.
-    for (const r of raw.rows.filter(x => ['2027-03-14', '2027-03-15'].includes(x.validFrom))) expect(r.validFromInferred, `${r.from}-${r.to}`).toBe(true);
+    for (const r of curated.filter(x => ['2027-03-14', '2027-03-15'].includes(x.validFrom))) expect(r.validFromInferred, `${r.from}-${r.to}`).toBe(true);
     // Québec–Nantes states both ends (16 Dec–13 Jan), so it is not flagged.
     expect(raw.rows.filter(r => r.flight === 'TS604' || r.flight === 'TS605').every(r => !r.validToInferred)).toBe(true);
     expect(raw.rows.filter(r => r.to === 'DSS').every(r => r.validTo === '2027-03-26' && !r.validToInferred)).toBe(true);

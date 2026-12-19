@@ -41,4 +41,24 @@ describe('TransatCreditComponent', () => {
     expect(text).toContain('not affiliated');
     expect(text).toContain('sources listed per route');
   });
+
+  it('credits AeroDataBox with a link, in both languages', () => {
+    const f = TestBed.createComponent(TransatCreditComponent);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-transat-live-credit]')!.textContent).toContain('AeroDataBox');
+    expect(el.querySelector('a[href="https://aerodatabox.com/"]')).not.toBeNull();
+    expect(el.textContent).toContain('not affiliated');
+    setLocale('fr');
+    const g = TestBed.createComponent(TransatCreditComponent);
+    g.detectChanges();
+    expect((g.nativeElement as HTMLElement).textContent).toContain('relevés chaque semaine');
+    expect((g.nativeElement as HTMLElement).textContent).toContain('n’est pas affilié');
+  });
+
+  it('words the live line in EN and fr-CA', () => {
+    expect(tt('planner.transat.live', { date: 'Dec 19, 2026' })).toBe('Flight data: AeroDataBox, updated Dec 19, 2026');
+    setLocale('fr');
+    expect(tt('planner.transat.live', { date: '19 déc. 2026' })).toBe('Données de vol\u00a0: AeroDataBox, mises à jour le 19 déc. 2026');
+  });
 });

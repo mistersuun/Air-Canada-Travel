@@ -2,7 +2,7 @@ import { tt } from '../planner/transat-text';
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { TransatService } from '../planner/transat.service';
 import {
-  TRANSAT_HOST, TRANSAT_SITE, transatAt, transatDayNames, transatPair, transatStale, type TransatRow,
+  TRANSAT_HOST, TRANSAT_SITE, transatAt, transatDayNames, transatLive, transatPair, transatStale, type TransatRow,
 } from '../planner/transat';
 import { AppStateService } from '../state/app-state.service';
 import { formatClock, formatDayOffset, formatKey, weekdayShort } from '../utils/time';
@@ -112,7 +112,7 @@ export class TransatCardComponent {
             ? tt('planner.transat.timedPlus', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt), plus: formatDayOffset(r.arrDay!) })
             : tt('planner.transat.timedLocal', { flight: r.flight!, dep: formatClock(r.dep!, fmt), arr: formatClock(r.arr!, fmt) })
           : tt('planner.transat.timesUnknown'),
-        checked: tt('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
+        checked: tt(transatLive(r) ? 'planner.transat.live' : 'planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
         stale: transatStale(r, today),
         url: r.source,
         aria: tt('planner.transat.sourceAria', { route: names }),

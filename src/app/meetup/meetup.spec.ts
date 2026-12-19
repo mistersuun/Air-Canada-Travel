@@ -132,6 +132,9 @@ describe('computeMeetup: where both fly', () => {
     expect(paris.tier).toBe(1);
     expect(r.hasUntimed).toBe(true);
     expect(r.usesTs).toBe(true);
+    expect(r.liveChecked).toBeNull();          // a curated row: no AeroDataBox credit
+    const live = await computeMeetup(side(), side({ home: 'YYZ', carrier: 'TS' }), env({ ts: [tsRow({ from: 'YYZ', to: 'CDG', origin: 'aerodatabox', checked: '2026-12-19' }), tsRow({ from: 'YYZ', to: 'CDG', origin: 'aerodatabox', checked: '2026-12-12' })] }));
+    expect(live.liveChecked).toBe('2026-12-19');   // the newest live date is the one credited
   });
 
   it('works for Air Transat out of YUL too, and when the TS row is listed only the other way', async () => {

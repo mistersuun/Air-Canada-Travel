@@ -4,7 +4,7 @@ import { HomeButtonComponent } from '../components/shared/home-button.component'
 import { IconComponent } from '../components/shared/icons.component';
 import { HUBS } from '../data/destinations';
 import { TransatService } from '../planner/transat.service';
-import { TRANSAT_HOST, TRANSAT_SITE, transatDayNames, transatStale, type TransatRow } from '../planner/transat';
+import { TRANSAT_HOST, TRANSAT_SITE, transatDayNames, transatLive, transatStale, type TransatRow } from '../planner/transat';
 import { tt } from '../planner/transat-text';
 import { AppStateService } from '../state/app-state.service';
 import { airportDisplayName, dayLabel } from '../ui/format';
@@ -221,7 +221,7 @@ export class AirlineComparePage {
         main,
         sub: `${days} · ${window}`,
         detail: day && r.confidence !== 'timed' ? ct(`compare.onDate.${r.confidence}`) : '',
-        checked: tt('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
+        checked: tt(transatLive(r) ? 'planner.transat.live' : 'planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }),
         stale: transatStale(r, today),
         url: r.source,
         aria: tt('planner.transat.sourceAria', { route: `${airportDisplayName(r.from)} → ${airportDisplayName(r.to)}` }),

@@ -13,10 +13,10 @@ import { tt } from '../planner/transat-text';
 import { AppStateService } from '../state/app-state.service';
 import { PrefsService } from '../state/prefs.service';
 import { TripsService } from '../trips/trips.service';
-import { dayLabel } from '../ui/format';
+import { airportDisplayName, dayLabel } from '../ui/format';
 import { QrLinkComponent } from '../ui/qr-link.component';
 import { tripPath } from '../ui/links';
-import { airportName, isHub } from '../utils/airports';
+import { isHub } from '../utils/airports';
 import { flagFromIso2 } from '../utils/flags';
 import { addDays, formatClock, formatKey, isDateKey, weekdayIndex, weekdayLetters, weekdayShort } from '../utils/time';
 import { CARRIERS, MAX_NIGHTS, MAX_WINDOW_DAYS, cityKey, computeDetail, computeMeetup, reachSet, sanitizeSide, type Carrier, type MeetDetail, type MeetPart, type MeetPlace, type MeetResult, type MeetSide, type MeetTrip, type MeetWindow, type PersonPlace } from './meetup';
@@ -78,6 +78,9 @@ interface CardView {
   cols: StripCol[];
   caption: string;
   aria: string;
+  stripAria: string;
+  youShort: string;
+  themShort: string;
 }
 
 /**
@@ -176,10 +179,10 @@ interface CardView {
                   </label>
                 }
               </div>
-              <span class="hint ph" [id]="'mu-h' + n">@if (sideOf(n).home && homeErr(n)) { {{ homeErr(n) }} } @else if (noFlights(n)) { {{ mt('meetup.homeNone', { code: sideOf(n).home }) }} } @else if (sideOf(n).home) { {{ airportName(sideOf(n).home) }} }</span>
+              <span class="hint ph" [id]="'mu-h' + n">@if (sideOf(n).home && homeErr(n)) { {{ homeErr(n) }} } @else if (noFlights(n)) { {{ mt('meetup.homeNone', { code: sideOf(n).home }) }} } @else if (sideOf(n).home) { {{ airportDisplayName(sideOf(n).home) }} }</span>
             </div>
           }
-          <datalist id="mu-airports">@for (c of airportCodes; track c) { <option [value]="c">{{ airportName(c) }}</option> }</datalist>
+          <datalist id="mu-airports">@for (c of airportCodes; track c) { <option [value]="c">{{ airportDisplayName(c) }}</option> }</datalist>
 
           <fieldset class="dates">
             <legend class="lbl">{{ mt('meetup.dates') }}</legend>
@@ -256,7 +259,13 @@ interface CardView {
                         <span class="c-t"><span class="flag" aria-hidden="true">{{ c.flag }}</span><b>{{ c.name }}</b><span class="tag" [attr.data-tone]="c.tone">{{ c.tag }}</span></span>
                         <span class="c-s" data-line="you">{{ c.you }}</span>
                         <span class="c-s" data-line="them">{{ c.them }}</span>
-                        <span class="strip" aria-hidden="true" data-strip>
+                        <span class="strip" role="img" [attr.aria-label]="c.stripAria" data-strip>
+                          <span class="sc lab" aria-hidden="true" data-strip-labels>
+                            <span class="sl">&nbsp;</span>
+                            <span class="rl" data-row-label="you">{{ c.youShort }}</span>
+                            <span class="rl" data-row-label="them">{{ c.themShort }}</span>
+                            <span class="bar"></span>
+                          </span>
                           @for (col of c.cols; track $index) {
                             <span class="sc" [class.both]="col.both">
                               <span class="sl">{{ col.letter }}</span>
@@ -343,11 +352,12 @@ interface CardView {
     .tag { margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--ink-2); }
     .tag[data-tone='good'] { background: var(--ink); color: var(--surface); }
     .c-s { font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
-    .strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 2px; margin-top: 6px; }
+    .strip { display: grid; grid-template-columns: 36px repeat(14, minmax(0, 1fr)); gap: 2px; margin-top: 6px; }
     .sc { display: grid; justify-items: center; gap: 3px; padding: 2px 0 0; border-radius: 6px; }
     .sc.both { background: var(--fill); }
     .sl { font-size: 10px; line-height: 1; color: var(--ink-3, var(--ink-2)); }
-    .dot { width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--ink-3, var(--ink-2)); }
+    .rl { font-size: 11px; line-height: 11px; height: 11px; max-width: 100%; justify-self: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-weight: 600; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--ink-3, var(--ink-2)); }
     .dot[data-s='on'] { background: var(--ink); border-color: var(--ink); }
     .dot[data-s='off'] { border-color: var(--hair); }
     .dot[data-s='unk'] { border-style: dashed; }
@@ -390,7 +400,7 @@ export class MeetupPage {
   protected readonly maxDays = DEFAULT_DAYS;
   protected readonly tsSite = TRANSAT_SITE;
   protected readonly tsHost = TRANSAT_HOST;
-  protected readonly airportName = airportName;
+  protected readonly airportDisplayName = airportDisplayName;
   /** Airport suggestions: the hubs and every airport with published flights. */
   protected readonly airportCodes: readonly string[] = [...new Set([...HUBS.map(h => h.code), ...getRouteSchedules().map(r => r.originCode)])].sort();
 
@@ -516,6 +526,11 @@ export class MeetupPage {
   protected whoLabel(n: number): string {
     const name = this.names()[n - 1];
     return name || this.whoPlain(n);
+  }
+  /** Row label for the strip: the name, cut to four letters and an ellipsis when it is longer than five. */
+  protected shortWho(n: number): string {
+    const w = this.names()[n - 1] || (n === 1 ? mt('meetup.you') : mt('meetup.themShort'));
+    return w.length > 5 ? `${w.slice(0, 4)}…` : w;
   }
   protected setName(n: number, e: Event): void {
     const v = cleanName((e.target as HTMLInputElement).value);
@@ -718,7 +733,7 @@ export class MeetupPage {
   // ── View helpers ──────────────────────────────────────────────────────────
 
   protected place(code: string): string {
-    return placeFromDestination(code).name;
+    return airportDisplayName(code);
   }
   protected flagOf(code: string): string {
     return flagFromIso2(placeFromDestination(code).iso2);
@@ -798,6 +813,7 @@ export class MeetupPage {
 
   private cardOf(p: MeetPlace, r: MeetResult): CardView {
     const place = placeFromDestination(p.key);
+    const name = airportDisplayName(p.key);
     const first = [p.both[0], p.a.days[0], p.b.days[0]].filter((d): d is string => !!d).sort()[0] ?? r.from;
     // Start so that the strip fits inside the searched dates when it can.
     const lastStart = addDays(r.to, -(STRIP_DAYS - 1));
@@ -810,11 +826,14 @@ export class MeetupPage {
       return { letter: letters[weekdayIndex(d)] ?? '', a: state(p.a, sa, d), b: state(p.b, sb, d), both: both.has(d) };
     });
     const you = this.lineOf(1, p.a), them = this.lineOf(2, p.b);
+    const end = addDays(start, STRIP_DAYS - 1);
+    const stripAria = mt('meetup.stripAria', { start: this.day(start), end: this.day(end), you: this.whoLabel(1), them: this.whoLabel(2) });
     const tag = p.tier === 0 ? mt('meetup.tag.both', { n: p.both.length }) : p.tier === 1 ? mt('meetup.tag.check') : p.tier === 2 ? mt('meetup.tag.apart') : mt('meetup.tag.none');
     return {
-      place: p, name: place.name, flag: flagFromIso2(place.iso2), you, them, tag, tone: p.tier === 0 ? 'good' : p.tier === 3 ? 'none' : 'warn', cols,
-      caption: mt('meetup.stripRange', { start: this.day(start), end: this.day(addDays(start, STRIP_DAYS - 1)) }),
-      aria: mt('meetup.cardAria', { place: place.name, you, them, tag }),
+      place: p, name, flag: flagFromIso2(place.iso2), you, them, tag, tone: p.tier === 0 ? 'good' : p.tier === 3 ? 'none' : 'warn', cols,
+      caption: mt('meetup.stripRange', { start: this.day(start), end }),
+      aria: mt('meetup.cardAria', { place: name, you, them, tag, strip: stripAria }),
+      stripAria, youShort: this.shortWho(1), themShort: this.shortWho(2),
     };
   }
 }

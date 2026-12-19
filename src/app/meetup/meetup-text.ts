@@ -14,6 +14,7 @@ export const MEET_EN = {
   'meetup.back': 'Back', // i18n-ignore
   'meetup.you': 'You', // i18n-ignore
   'meetup.them': 'Them', // i18n-ignore
+  'meetup.themShort': 'Them', // i18n-ignore
   'meetup.whoYou': 'you', // i18n-ignore
   'meetup.homeAria': '{who}: home airport', // i18n-ignore
   'meetup.airlineAria': '{who}: airline', // i18n-ignore
@@ -77,7 +78,8 @@ export const MEET_EN = {
   'meetup.tag.apart': 'No shared day', // i18n-ignore
   'meetup.tag.none': 'Not on these dates', // i18n-ignore
   'meetup.stripRange': '{start} to {end}', // i18n-ignore
-  'meetup.cardAria': '{place}. {you}. {them}. {tag}. Open details.', // i18n-ignore
+  'meetup.stripAria': 'Days {start} to {end}. Top row: {you}. Bottom row: {them}. A filled dot is a day that person flies. A shaded day is a day you both fly.', // i18n-ignore
+  'meetup.cardAria': '{place}. {you}. {them}. {tag}. {strip} Open details.', // i18n-ignore
   'meetup.detailTitle': 'Meet in {place}', // i18n-ignore
   'meetup.host.you': 'Meet at {place}: only you fly', // i18n-ignore
   'meetup.host.them': 'Meet at {place}: only they fly', // i18n-ignore
@@ -110,6 +112,7 @@ export const MEET_FR: Readonly<Record<MeetKey, string>> = {
   'meetup.back': 'Retour', // i18n-ignore
   'meetup.you': 'Vous', // i18n-ignore
   'meetup.them': 'L’autre', // i18n-ignore
+  'meetup.themShort': 'Autre', // i18n-ignore
   'meetup.whoYou': 'vous', // i18n-ignore
   'meetup.homeAria': `{who}${NB}: aéroport d’attache`, // i18n-ignore
   'meetup.airlineAria': `{who}${NB}: transporteur`, // i18n-ignore
@@ -173,7 +176,8 @@ export const MEET_FR: Readonly<Record<MeetKey, string>> = {
   'meetup.tag.apart': 'Aucun jour en commun', // i18n-ignore
   'meetup.tag.none': 'Pas à ces dates', // i18n-ignore
   'meetup.stripRange': 'du {start} au {end}', // i18n-ignore
-  'meetup.cardAria': '{place}. {you}. {them}. {tag}. Ouvrir les détails.', // i18n-ignore
+  'meetup.stripAria': 'Jours du {start} au {end}. Rangée du haut : {you}. Rangée du bas : {them}. Un point plein est un jour où la personne voyage. Un jour ombré est un jour où vous voyagez tous les deux.', // i18n-ignore
+  'meetup.cardAria': '{place}. {you}. {them}. {tag}. {strip} Ouvrir les détails.', // i18n-ignore
   'meetup.detailTitle': 'Se rencontrer à {place}', // i18n-ignore
   'meetup.host.you': `Rencontre à {place}${NB}: c’est vous qui voyagez`, // i18n-ignore
   'meetup.host.them': `Rencontre à {place}${NB}: c’est l’autre personne qui voyage`, // i18n-ignore

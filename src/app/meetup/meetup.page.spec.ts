@@ -105,9 +105,12 @@ describe('MeetupPage: the simple form', () => {
     const card = q(f.el, '[data-meet-card][data-dest=LIS]');
     expect(card.querySelector('[data-line=you]')!.textContent).toBe('You · Air Canada · daily nonstop');
     expect(card.querySelector('[data-line=them]')!.textContent).toBe('Them · Air Canada · daily nonstop');
-    expect(card.querySelectorAll('[data-strip] .sc')).toHaveLength(14);
+    expect(card.querySelectorAll('[data-strip] .sc:not(.lab)')).toHaveLength(14);
     expect(card.querySelectorAll('[data-strip] .sc.both').length).toBeGreaterThan(0);
     expect(card.textContent).toContain('shared days');
+    expect(card.querySelector('[data-row-label=you]')!.textContent).toBe('You');
+    expect(card.querySelector('[data-row-label=them]')!.textContent).toBe('Them');
+    expect(card.querySelector('[data-strip]')!.getAttribute('aria-label')).toContain('Top row: You. Bottom row: Them.');
     expect(card.getAttribute('aria-label')).toContain('Lisbon');
     expect(q(f.el, '[data-meet-count]').textContent).toContain('you both fly to');
     expect(q(f.el, '[data-meet-live]').textContent).toContain('you both fly to');
@@ -324,6 +327,11 @@ describe('MeetupPage: French', () => {
     expect(q(f.el, '[data-meet-more] summary').textContent).toContain('Plus d’options');
     expect(q(f.el, '[data-meet-card][data-dest=LIS] [data-line=you]').textContent).toBe('Vous · Air Canada · tous les jours, direct');
     expect(q(f.el, '[data-meet-foot]').textContent).toContain('Horaires seulement\u00a0:');
+    const lis = q(f.el, '[data-meet-card][data-dest=LIS]');
+    expect(lis.querySelector('b')!.textContent).toBe('Lisbonne');
+    expect(lis.querySelector('[data-row-label=you]')!.textContent).toBe('Vous');
+    expect(lis.querySelector('[data-strip]')!.getAttribute('aria-label')).toContain('Rangée du haut\u00a0: Vous');
+    expect(q(f.el, '[data-meet-home="1"]').closest('.prow, div')!.parentElement!.textContent).toContain('Montréal');
     await open(f, 'YYZ');
     expect(MEET_FR['meetup.host.you']).toContain('\u00a0:');
   });

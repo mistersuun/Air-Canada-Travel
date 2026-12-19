@@ -55,7 +55,7 @@ test('type two airports: the places you both fly appear with no button, as cards
   await expect(page.locator('[data-meet-count]')).toContainText('you both fly to');
   await expect(first.locator('[data-line=you]')).toContainText('You · Air Canada');
   await expect(first.locator('[data-line=them]')).toContainText('Them · Air Canada');
-  await expect(first.locator('[data-strip] .sc')).toHaveCount(14);
+  await expect(first.locator('[data-strip] .sc:not(.lab)')).toHaveCount(14);
   expect(await noSideways(page)).toBe(true);
   const dest = (await first.getAttribute('data-dest'))!;
   await first.click();
@@ -123,9 +123,11 @@ test('invite link under More options: they open it, their side is filled in, the
   await expect(b.locator('[data-meet-invited]')).toBeVisible();
   await expect(b.locator('[data-meet-home="2"]')).toHaveValue('YUL');
   await b.fill('[data-meet-home="1"]', 'YYZ');
-  const first = b.locator('[data-meet-card]').first();
-  await expect(first).toBeVisible();
-  const dest = (await first.getAttribute('data-dest'))!;
+  // Not "the first card": for 200 ms after the fill the cards on screen are still the previous pair's (dimmed, aria-busy),
+  // so the first card read then was sometimes Toronto, which is not a place to meet for these two. Vancouver is flown daily
+  // nonstop from both Montréal and Toronto, so it is in the results of the old and the new pair alike.
+  const dest = 'YVR';
+  await expect(b.locator(`[data-meet-card][data-dest=${dest}]`)).toBeVisible();
   await b.locator('[data-meet-more] summary').click();
   await b.click('[data-meet-make-link]');
   const reply = await b.locator('[data-meet-invite] [data-meet-link]').inputValue();
@@ -145,6 +147,11 @@ test('French reads as French at 375 px, with no sideways scroll', async ({ page 
   const first = page.locator('[data-meet-card]').first();
   await expect(first).toBeVisible();
   await expect(first.locator('[data-line=you]')).toContainText('Vous · Air Canada');
+  await expect(first.locator('[data-row-label=you]')).toHaveText('Vous');
+  await expect(first.locator('[data-row-label=them]')).toHaveText('Autre');
+  await expect(page.locator('[data-meet-card][data-dest=LHR] b')).toHaveText('Londres');
+  await expect(page.locator('[data-meet-card][data-dest=BRU] b')).toHaveText('Bruxelles');
+  await expect(page.locator('#mu-h1')).toHaveText('Montréal');
   await expect(page.locator('[data-meet-count]')).toContainText('où vous allez tous les deux');
   expect(await noSideways(page)).toBe(true);
 });

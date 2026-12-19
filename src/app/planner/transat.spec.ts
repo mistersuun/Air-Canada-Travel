@@ -190,10 +190,15 @@ describe('inferred dates', () => {
     expect(transatRowProblem({ ...PATTERN, validToInferred: true, validFromInferred: true })).toBeNull();
     expect(transatRowProblem({ ...PATTERN, validToInferred: 'yes' })).toBe('validToInferred');
   });
-  it('every row whose source gives no end date is flagged (the 8 winter timed rows except Nantes, route rows)', () => {
+  it('every row whose source gives no end date is flagged (clock-change eves and season edges are our horizon, not the source\'s)', () => {
     const noEnd = raw.rows.filter(r => r.validToInferred);
     expect(noEnd.length).toBeGreaterThan(10);
-    expect(raw.rows.filter(r => r.to === 'NTE' || r.from === 'NTE').every(r => !r.validToInferred)).toBe(true);
+    // A row that stops the day before Canada's March clock change, or a route row that runs to the season edge we chose, is never a stated end.
+    for (const r of raw.rows.filter(x => x.validTo === '2027-03-13' || (x.confidence === 'route' && x.validTo === '2027-03-27'))) expect(r.validToInferred, `${r.from}-${r.to} ${r.flight ?? r.confidence}`).toBe(true);
+    // A row that starts on the day after a clock change is a continuation of a stated row.
+    for (const r of raw.rows.filter(x => ['2027-03-14', '2027-03-15'].includes(x.validFrom))) expect(r.validFromInferred, `${r.from}-${r.to}`).toBe(true);
+    // Québec–Nantes states both ends (16 Dec–13 Jan), so it is not flagged.
+    expect(raw.rows.filter(r => r.flight === 'TS604' || r.flight === 'TS605').every(r => !r.validToInferred)).toBe(true);
     expect(raw.rows.filter(r => r.to === 'DSS').every(r => r.validTo === '2027-03-26' && !r.validToInferred)).toBe(true);
   });
   it('starts Montréal–Barcelona on the source effective date, 27 Oct 2026', () => {

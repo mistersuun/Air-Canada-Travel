@@ -112,6 +112,7 @@ describe('MeetupPage: the simple form', () => {
     expect(card.querySelector('[data-row-label=them]')!.textContent).toBe('Them');
     expect(card.querySelector('[data-strip]')!.getAttribute('aria-label')).toContain('Top row: You. Bottom row: Them.');
     expect(card.getAttribute('aria-label')).toContain('Lisbon');
+    expect(card.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);   // the strip caption is a written date, never a raw key
     expect(q(f.el, '[data-meet-count]').textContent).toContain('you both fly to');
     expect(q(f.el, '[data-meet-live]').textContent).toContain('you both fly to');
   });

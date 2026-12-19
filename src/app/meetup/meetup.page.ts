@@ -831,7 +831,7 @@ export class MeetupPage {
     const tag = p.tier === 0 ? mt('meetup.tag.both', { n: p.both.length }) : p.tier === 1 ? mt('meetup.tag.check') : p.tier === 2 ? mt('meetup.tag.apart') : mt('meetup.tag.none');
     return {
       place: p, name, flag: flagFromIso2(place.iso2), you, them, tag, tone: p.tier === 0 ? 'good' : p.tier === 3 ? 'none' : 'warn', cols,
-      caption: mt('meetup.stripRange', { start: this.day(start), end }),
+      caption: mt('meetup.stripRange', { start: this.day(start), end: this.day(end) }),
       aria: mt('meetup.cardAria', { place: name, you, them, tag, strip: stripAria }),
       stripAria, youShort: this.shortWho(1), themShort: this.shortWho(2),
     };

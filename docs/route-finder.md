@@ -349,12 +349,15 @@ Plain text name only; no logo.
 
 ## Meet up on one phone, and Compare airlines
 
-**Plan for both on this phone** (`/meetup`, the default mode). One person enters both travellers (optional
-name, home airport, one discount each as a radio) plus shared dates, nights and connections. It calls the same pure
-`computeMeetup` as the link flow and shows the same results, including meeting at one person's home. No link is
-made and nothing is encrypted or sent. The first person is "me" (the phone owner): Add to trips saves only that
-side and says so. The form (mode, both people, names) survives a reload in this tab only (`sessionStorage`,
-`ac.meetup.both.v1`). "Or send an invite link" is the earlier flow, unchanged.
+**Meet up** (`/meetup`). Two compact rows (airport + airline, segmented) and optional dates (default: the next 60
+days, clipped to the Air Canada schedules). Results follow the inputs (200 ms debounce), no submit button. The first
+answer is by city (Paris = CDG + ORY, London = LHR + LGW...): a city counts when each person's own airline flies there
+from home (Air Canada: published schedule, nonstop or one hub connection; Air Transat: any row, timed, pattern or
+route-only, in either direction). A card per city shows one line per person, a 14-day strip of the days each can leave
+and the days both can (a bonus that ranks the list and never hides a place). Route-only rows say "season only, days not
+published"; nothing is invented. Tap a card for flights, times, Add to trips (my side only) and Compare airlines.
+Names, nights, connections and the optional invite/reply links (unchanged format, old links open) are under More
+options. The form survives a reload in this tab only (`sessionStorage`, `ac.meetup.both.v1`).
 
 **Compare airlines** (`/compare-airlines/:code?from=&date=`, lazy). One route, Air Canada and Air Transat in two
 separate sections that stack on a phone. Each side uses only its own data (`compare/compare-model.ts`): Air Canada

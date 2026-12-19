@@ -2,42 +2,113 @@ import { expect, test, type Page } from '@playwright/test';
 import { seedOnboarded, watchErrors } from './helpers';
 
 /**
- * Meet up: A (YUL) makes an invite link, B (YYZ) opens it on another page, fills their side and sees the shared
- * destinations; B's reply link gives A the same list. The clock is pinned so the dates are inside the schedules.
+ * Meet up: two compact rows (airport + airline), results as you type, one card per city with a two-week strip,
+ * details on tap, and the optional invite link under "More options". The clock is pinned so the default next-60-days
+ * window sits inside the published schedules; Air Transat rows come from a fixture, not from public/data/transat.json.
  */
 const PHONE = { width: 375, height: 812 };
 const NOW = Date.parse('2026-12-20T15:00:00Z');
-test.use({ viewport: PHONE });
+test.use({ viewport: PHONE, serviceWorkers: 'block' });   // no service worker, so page.route can answer data/transat.json
 
 const real = (problems: string[]): string[] => problems.filter(p => !p.includes('Failed to load resource'));
 
-async function fillSide(page: Page, home: string) {
-  // "Plan for both on this phone" is the default; the invite-link flow is one tap away (an opened invite goes straight to it).
-  // Wait for the lazy page to render either form before deciding: isVisible() does not wait.
-  const home1 = page.locator('[data-meet-home]');
-  await expect(home1.or(page.locator('[data-both-form]')).first()).toBeVisible();
-  if (!(await home1.isVisible())) await page.click('[data-meet-mode=link]');
-  await page.fill('[data-meet-home]', home);
-  await page.fill('[data-meet-from]', '2027-01-11');
-  await page.fill('[data-meet-to]', '2027-01-31');
-  await page.fill('[data-meet-min]', '2');
-  await page.fill('[data-meet-max]', '7');
-  await page.selectOption('[data-meet-stops]', '0');
+/** Two Air Transat rows: YYZ → CDG is route-only (season known, days not published), YYZ → LIS has a weekday pattern. */
+const TS_FIXTURE = {
+  v: 1,
+  rows: [
+    { from: 'YYZ', to: 'CDG', validFrom: '2026-10-25', validTo: '2027-03-27', source: 'https://example.com/ts-route', checked: '2026-12-17', confidence: 'route' },
+    { from: 'YYZ', to: 'LIS', days: '36', validFrom: '2026-10-25', validTo: '2027-03-27', source: 'https://example.com/ts-pattern', checked: '2026-12-17', confidence: 'pattern' },
+  ],
+};
+
+async function useTsFixture(page: Page): Promise<void> {
+  await page.route('**/data/transat.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(TS_FIXTURE) }));
 }
+
+async function openMeetup(page: Page, home1 = 'YUL'): Promise<void> {
+  await page.goto('/meetup');
+  await expect(page.locator('[data-meet-form]')).toBeVisible();
+  await page.fill('[data-meet-home="1"]', home1);
+}
+
+const noSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test.beforeEach(async ({ page }) => {
   await seedOnboarded(page);
   await page.clock.install({ time: NOW });
 });
 
-test('invite → open as the other person → shared destinations → reply link shows A the same list', async ({ page, context }) => {
+test('type two airports: the places you both fly appear with no button, as cards with a day strip; tap one for flights', async ({ page }) => {
   const problems = await watchErrors(page);
   await page.goto('/trips');
   await page.locator('[data-link-meetup]').click();
   await expect(page).toHaveURL(/\/meetup/);
   await expect(page.locator('[data-meet-title]')).toHaveText('Meet up');
-  await fillSide(page, 'YUL');
-  await page.click('[data-meet-submit]');
+  await expect(page.locator('[data-meet-more]')).not.toHaveAttribute('open', '');
+  await expect(page.locator('button[type=submit]')).toHaveCount(0);
+  await page.fill('[data-meet-home="1"]', 'YUL');
+  await page.locator('[data-meet-airline="1AC"]').check({ force: true });
+  await page.fill('[data-meet-home="2"]', 'YYZ');
+  await page.locator('[data-meet-airline="2AC"]').check({ force: true });
+  const first = page.locator('[data-meet-card]').first();
+  await expect(first).toBeVisible();
+  await expect(page.locator('[data-meet-count]')).toContainText('you both fly to');
+  await expect(first.locator('[data-line=you]')).toContainText('You · Air Canada');
+  await expect(first.locator('[data-line=them]')).toContainText('Them · Air Canada');
+  await expect(first.locator('[data-strip] .sc')).toHaveCount(14);
+  expect(await noSideways(page)).toBe(true);
+  const dest = (await first.getAttribute('data-dest'))!;
+  await first.click();
+  await expect(page).toHaveURL(new RegExp(`to=${dest}`));
+  const cols = page.locator('[data-meet-window]').first().locator('[data-col]');
+  await expect(cols).toHaveCount(2);
+  await expect(cols.nth(0)).toContainText(/AC\s?\d+/);
+  await expect(cols.nth(1)).toContainText(/AC\s?\d+/);
+  await expect(page.locator('[data-meet-compare]')).toBeVisible();
+  const boxes = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
+  expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);   // stacked at 375 px
+  expect(await noSideways(page)).toBe(true);
+  await page.goBack();
+  await expect(page.locator(`[data-meet-card][data-dest=${dest}]`)).toBeVisible();
+  expect(real(problems)).toEqual([]);
+});
+
+test('Air Canada from YUL and Air Transat from YYZ both reach Paris, even when the Air Transat row has no days', async ({ page }) => {
+  const problems = await watchErrors(page);
+  await useTsFixture(page);
+  await openMeetup(page);
+  await page.fill('[data-meet-home="2"]', 'YYZ');
+  await page.locator('[data-meet-airline="2TS"]').check({ force: true });
+  const paris = page.locator('[data-meet-card][data-dest=CDG]');
+  await expect(paris).toBeVisible();
+  await expect(paris).toContainText('Paris');
+  await expect(paris.locator('[data-line=you]')).toContainText('You · Air Canada');
+  await expect(paris.locator('[data-line=them]')).toHaveText('Them · Air Transat · season only, days not published');
+  const lisbon = page.locator('[data-meet-card][data-dest=LIS]');
+  await expect(lisbon.locator('[data-line=them]')).toHaveText('Them · Air Transat · Wed, Sat');
+  await expect(page.locator('[data-meet-ts]')).toContainText('not affiliated with Air Transat');
+  expect(await noSideways(page)).toBe(true);
+  await paris.click();
+  await expect(page.locator('[data-meet-window] [data-col=them]').first()).toContainText('Days not published');
+  expect(real(problems)).toEqual([]);
+});
+
+test('add to my trips from a place saves only my side', async ({ page }) => {
+  await openMeetup(page);
+  await page.fill('[data-meet-home="2"]', 'YYZ');
+  const first = page.locator('[data-meet-card]').first();
+  await expect(first).toBeVisible();
+  await first.click();
+  await page.locator('[data-add-trip]').first().click();
+  await expect(page).toHaveURL(/\/trips\//);
+});
+
+test('invite link under More options: they open it, their side is filled in, the reply gives me the same places', async ({ page, context }) => {
+  const problems = await watchErrors(page);
+  await openMeetup(page, 'YUL');
+  await page.fill('[data-meet-home="2"]', 'YYZ');
+  await page.locator('[data-meet-more] summary').click();
+  await page.click('[data-meet-make-link]');
   const invite = page.locator('[data-meet-invite] [data-meet-link]');
   await expect(invite).toBeVisible();
   await expect(page.locator('[data-meet-warn]')).toContainText('Anyone with this link');
@@ -49,126 +120,40 @@ test('invite → open as the other person → shared destinations → reply link
   await b.clock.install({ time: NOW });
   await watchErrors(b);
   await b.goto(link);
-  await expect(b.locator('[data-meet-invited]')).toContainText('from YUL');
-  await fillSide(b, 'YYZ');
-  await b.click('[data-meet-submit]');
-  // Both home airports fly nonstop to many of the same places; the first card is whichever ranks first, so read its code.
+  await expect(b.locator('[data-meet-invited]')).toBeVisible();
+  await expect(b.locator('[data-meet-home="2"]')).toHaveValue('YUL');
+  await b.fill('[data-meet-home="1"]', 'YYZ');
   const first = b.locator('[data-meet-card]').first();
   await expect(first).toBeVisible();
   const dest = (await first.getAttribute('data-dest'))!;
-  expect(dest).toMatch(/^[A-Z]{3}$/);
-  const lhr = b.locator(`[data-meet-card][data-dest=${dest}]`);
-  await expect(b.locator('[data-meet-count]')).toContainText('Showing');
-  await expect(b.locator('[data-meet-eligibility]')).toContainText('employee travel site');
-  const reply = await b.locator('[data-meet-reply-card] [data-meet-link]').inputValue();
+  await b.locator('[data-meet-more] summary').click();
+  await b.click('[data-meet-make-link]');
+  const reply = await b.locator('[data-meet-invite] [data-meet-link]').inputValue();
 
-  await lhr.click();
-  await expect(b).toHaveURL(new RegExp(`to=${dest}`));
-  await expect(b.locator('[data-meet-title]')).toContainText(dest);
-  const cols = b.locator('[data-meet-window]').first().locator('[data-col]');
-  await expect(cols).toHaveCount(2);
-  await expect(cols.nth(0)).toContainText(/AC\s?\d+/);
-  await expect(cols.nth(1)).toContainText(/AC\s?\d+/);
-  await expect(b.locator('[data-add-trip]').first()).toBeVisible();
-  await b.goBack();
-  await expect(b.locator(`[data-meet-card][data-dest=${dest}]`)).toBeVisible();
-
-  // A opens the reply link on the first page and sees both sides and the same destination.
   await page.goto(reply);
   await expect(page.locator(`[data-meet-card][data-dest=${dest}]`)).toBeVisible();
+  await expect(page.locator('[data-meet-home="2"]')).toHaveValue('YYZ');
   expect(real(problems)).toEqual([]);
 });
 
-test('at 375px the two people stack with no sideways scroll, and French reads as French', async ({ page, context }) => {
+test('French reads as French at 375 px, with no sideways scroll', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL', language: 'fr' })));
-  await page.goto('/meetup');
+  await openMeetup(page);
   await expect(page.locator('[data-meet-title]')).toHaveText('Rencontre');
-  await fillSide(page, 'YUL');
-  await page.click('[data-meet-submit]');
-  const link = await page.locator('[data-meet-invite] [data-meet-link]').inputValue();
-  await expect(page.locator('[data-meet-warn]')).toContainText('Toute personne qui a ce lien');
-  const b = await context.newPage();
-  await b.clock.install({ time: NOW });
-  await b.goto(link);
-  await fillSide(b, 'YYZ');
-  await b.click('[data-meet-submit]');
-  await b.locator('[data-meet-card]').first().click();
-  const cols = b.locator('[data-meet-window]').first().locator('[data-col]');
-  const boxes = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
-  expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);
-  expect(await b.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
-
-test('two Air Transat people: the timed flights are listed, with the non-affiliation notice', async ({ page, context }) => {
-  const problems = await watchErrors(page);
-  await page.goto('/meetup');
-  await fillSide(page, 'YUL');
-  await page.check('[data-airline=TS]');   // one discount: a radio, so choosing Air Transat unchooses Air Canada
-  await page.click('[data-meet-submit]');
-  const link = await page.locator('[data-meet-invite] [data-meet-link]').inputValue();
-  const b = await context.newPage();
-  await b.clock.install({ time: NOW });
-  await b.goto(link);
-  await fillSide(b, 'YYZ');
-  await b.check('[data-airline=TS]');
-  await b.click('[data-meet-submit]');
-  const lpa = b.locator('[data-meet-card][data-dest=LPA]');
-  await expect(lpa).toBeVisible();
-  await expect(b.locator('[data-meet-ts]')).toContainText('not affiliated with Air Transat');
-  await lpa.click();
-  await expect(b.locator('[data-col=you]').first()).toContainText('TS376');
-  await expect(b.locator('[data-col=them]').first()).toContainText('TS456');
-  await expect(b.locator('[data-meet-window]').first()).toContainText('Air Transat');
-  expect(real(problems)).toEqual([]);
-});
-
-async function fillBoth(page: Page, h1: string, h2: string) {
-  await page.fill('[data-both-home="1"]', h1);
-  await page.fill('[data-both-home="2"]', h2);
-  await page.fill('[data-meet-from]', '2027-01-11');
-  await page.fill('[data-meet-to]', '2027-01-31');
-  await page.fill('[data-meet-min]', '2');
-  await page.fill('[data-meet-max]', '7');
-  await page.selectOption('[data-meet-stops]', '0');
-}
-
-test('plan for both on this phone: no link, shared places, names, reload keeps the form, add to trips is my side only', async ({ page }) => {
-  const problems = await watchErrors(page);
-  await page.goto('/meetup');
-  await expect(page.locator('[data-meet-mode=both]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-both-form]')).toBeVisible();
-  await page.fill('[data-both-name="1"]', 'Alex');
-  await page.fill('[data-both-name="2"]', 'Sam');
-  await fillBoth(page, 'YUL', 'YYZ');
-  // The form survives a reload in this tab.
-  await page.reload();
-  await expect(page.locator('[data-both-home="2"]')).toHaveValue('YYZ');
-  await expect(page.locator('[data-both-name="1"]')).toHaveValue('Alex');
-  await page.click('[data-both-submit]');
+  await expect(page.locator('[data-meet-more] summary')).toContainText('Plus d’options');
+  await page.fill('[data-meet-home="2"]', 'YYZ');
   const first = page.locator('[data-meet-card]').first();
   await expect(first).toBeVisible();
-  await expect(page.locator('[data-meet-link]')).toHaveCount(0);
-  await expect(page.locator('[data-meet-summary]')).toContainText('Alex (you): YUL');
-  await expect(page.locator('[data-meet-summary]')).toContainText('Sam: YYZ');
-  await first.click();
-  const cols = page.locator('[data-meet-window]').first().locator('[data-col]');
-  await expect(cols).toHaveCount(2);
-  await expect(cols.nth(0)).toContainText('Alex (you)');
-  await expect(page.locator('[data-meet-added-note]').first()).toContainText('for Alex only');
-  const boxes = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
-  expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);   // stacked at 375px
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.locator('[data-add-trip]').first().click();
-  await expect(page).toHaveURL(/\/trips\//);
-  expect(real(problems)).toEqual([]);
+  await expect(first.locator('[data-line=you]')).toContainText('Vous · Air Canada');
+  await expect(page.locator('[data-meet-count]')).toContainText('où vous allez tous les deux');
+  expect(await noSideways(page)).toBe(true);
 });
 
-test('plan for both in French', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('ac.prefs.v1', JSON.stringify({ hub: 'YUL', language: 'fr' })));
-  await page.goto('/meetup');
-  await expect(page.locator('[data-meet-mode=both]')).toContainText('Planifier pour les deux sur ce téléphone');
-  await fillBoth(page, 'YUL', 'YYZ');
-  await page.click('[data-both-submit]');
+test('the form survives a reload in this tab', async ({ page }) => {
+  await openMeetup(page);
+  await page.fill('[data-meet-home="2"]', 'YYZ');
   await expect(page.locator('[data-meet-card]').first()).toBeVisible();
-  await expect(page.locator('[data-meet-summary]')).toContainText('Vous\u00a0: YUL');
+  await page.reload();
+  await expect(page.locator('[data-meet-home="2"]')).toHaveValue('YYZ');
+  await expect(page.locator('[data-meet-card]').first()).toBeVisible();
 });

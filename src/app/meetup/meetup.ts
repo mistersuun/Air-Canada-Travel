@@ -19,7 +19,7 @@ import { getCoverage, getDestinationCodes, getOriginCodes } from '../data/schedu
 import { directItineraries, findItineraries, NO_OPTS, type ConnectOptions, type Itinerary } from '../utils/connections';
 import { isHub } from '../utils/airports';
 import { addDays, diffDays, isDateKey } from '../utils/time';
-import { transatBetween, transatLeg, transatOperatesOn, type TransatRow } from '../planner/transat';
+import { transatBetween, transatLeg, transatLive, transatOperatesOn, type TransatRow } from '../planner/transat';
 
 export type Carrier = 'AC' | 'TS';
 export const CARRIERS: readonly Carrier[] = ['AC', 'TS'];
@@ -181,6 +181,8 @@ export interface MeetResult {
   to: string;
   /** Some person flies Air Transat. */
   usesTs: boolean;
+  /** Newest `checked` date of the weekly AeroDataBox rows when Air Transat is used and some of its rows are live (credited under the results), else null. */
+  liveChecked: string | null;
   /** Some person's days are not published. */
   hasUntimed: boolean;
 }
@@ -475,7 +477,7 @@ export async function computeMeetup(a: MeetSide, b: MeetSide, env: MeetEnv): Pro
   const wa = effectiveWindow(a, env.today), wb = effectiveWindow(b, env.today);
   const res: MeetResult = {
     places: [], total: 0, candidates: 0, scanned: 0, truncated: false, why: null, clamped: !!(wa?.clamped || wb?.clamped),
-    from: wa && wb ? (wa.from < wb.from ? wa.from : wb.from) : env.today, to: wa && wb ? (wa.to > wb.to ? wa.to : wb.to) : env.today, usesTs: false, hasUntimed: false,
+    from: wa && wb ? (wa.from < wb.from ? wa.from : wb.from) : env.today, to: wa && wb ? (wa.to > wb.to ? wa.to : wb.to) : env.today, usesTs: false, liveChecked: null, hasUntimed: false,
   };
   if (!wa || !wb) { res.why = 'pastWindow'; return res; }
   if ((a.carrier === 'TS' || b.carrier === 'TS') && env.tsFailed) { res.why = 'tsUnavailable'; return res; }
@@ -508,6 +510,7 @@ export async function computeMeetup(a: MeetSide, b: MeetSide, env: MeetEnv): Pro
   res.total = found.length;
   res.places = found.slice(0, cap);
   res.usesTs = res.places.length > 0 && (a.carrier === 'TS' || b.carrier === 'TS');
+  res.liveChecked = res.usesTs ? env.ts.filter(transatLive).map(r => r.checked).sort().at(-1) ?? null : null;
   res.hasUntimed = res.places.some(p => [p.a, p.b].some(x => x.kind === 'season' || x.conf === 'day'));
   return res;
 }

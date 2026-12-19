@@ -4,7 +4,7 @@ import { HomeButtonComponent } from '../../components/shared/home-button.compone
 import { IconComponent } from '../../components/shared/icons.component';
 import { t } from '../../i18n/t';
 import { AirportIndexService } from '../../places/airport-index.service';
-import { TRANSAT_HOST, TRANSAT_SITE, transatDayNames, transatStale, type TransatRow } from '../../planner/transat';
+import { TRANSAT_HOST, TRANSAT_SITE, transatDayNames, transatLive, transatStale, type TransatRow } from '../../planner/transat';
 import {
   dayFacts, dotDays, firstDotDay, rowWindow, routeRows, timedLine, transatDestinations, transatMonths,
 } from '../../planner/transat-days';
@@ -324,7 +324,7 @@ export class TransatCalendarComponent {
     return rowWindow(r);
   }
   protected checked(r: TransatRow): string {
-    return tt('planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) });
+    return tt(transatLive(r) ? 'planner.transat.live' : 'planner.transat.checked', { date: formatKey(r.checked, { month: 'short', day: 'numeric', year: 'numeric' }) });
   }
   protected stale(r: TransatRow): boolean {
     return transatStale(r, this.state.todayKey());

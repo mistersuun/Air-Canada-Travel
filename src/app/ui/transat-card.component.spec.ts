@@ -95,6 +95,26 @@ describe('TransatCardComponent', () => {
     expect(rows[0].textContent).toContain('09:00');
   });
 
+  it('shows a live row as "Flight data: AeroDataBox, updated {date}" (EN and fr-CA), a curated row as "Checked"', async () => {
+    const live: TransatRow = { ...TIMED, source: 'https://aerodatabox.com/', checked: '2026-12-19', origin: 'aerodatabox' };
+    const { svc, fixture, el } = setup([live, { ...TIMED, flight: 'TS202', from: 'CUN', to: 'YUL' }]);
+    await svc.ensureLoaded();
+    await fixture.whenStable();
+    fixture.componentInstance.code.set('CUN');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rows = [...el.querySelectorAll('[data-transat-row]')].map(r => r.textContent!.replace(/\s+/g, ' '));
+    expect(rows).toHaveLength(2);
+    expect(rows.find(r => r.includes('TS201'))).toContain('Flight data: AeroDataBox, updated Dec 19, 2026');
+    expect(rows.find(r => r.includes('TS202'))).toContain('Checked Dec 17, 2026');
+    expect(el.querySelector('a[href="https://aerodatabox.com/"]')).not.toBeNull();
+    setLocale('fr');
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Données de vol');
+    expect(el.textContent).toContain('AeroDataBox, mises à jour le');
+  });
+
   it('says a route row flies this season with the days not published, and has no weekdays or times', async () => {
     const { svc, fixture, el } = setup();
     await svc.ensureLoaded();

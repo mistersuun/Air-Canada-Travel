@@ -27,6 +27,8 @@ export const TRANSAT_CODE = 'TS';
 export const TRANSAT_HOST = 'airtransat.com';
 /** A row older than this since `checked` is shown with a "check airtransat.com" nudge. */
 export const TRANSAT_STALE_DAYS = 180;
+/** Where live rows come from (credited in Settings → Data credits and next to every live row). */
+export const TRANSAT_LIVE_SITE = 'https://aerodatabox.com/';
 
 export interface TransatRow {
   from: string;
@@ -58,6 +60,12 @@ export interface TransatRow {
   /** Date the page was read (YYYY-MM-DD). */
   checked: string;
   confidence: 'route' | 'pattern' | 'timed';
+  /**
+   * Only on rows the weekly job (scripts/build-transat-live.py) observed in AeroDataBox's departure boards: 'timed',
+   * `validFrom` / `validTo` are the first and last date seen (never extrapolated), `checked` is the run date.
+   * Absent on hand-curated rows.
+   */
+  origin?: 'aerodatabox';
 }
 
 export interface TransatFile {
@@ -81,6 +89,7 @@ export function transatRowProblem(r: unknown): string | null {
   if (!/^https:\/\/\S+$/.test(s('source'))) return 'source';
   if (!isDateKey(o['checked'])) return 'checked';
   if (o['also'] !== undefined && !(Array.isArray(o['also']) && o['also'].every(u => typeof u === 'string' && /^https:\/\/\S+$/.test(u)))) return 'also';
+  if (o['origin'] !== undefined && o['origin'] !== 'aerodatabox') return 'origin';
   const conf = o['confidence'];
   if (conf !== 'route' && conf !== 'pattern' && conf !== 'timed') return 'confidence';
   const timed = ['flight', 'dep', 'arr'].filter(k => o[k] !== undefined);
@@ -112,6 +121,11 @@ function isoDay(key: string): string {
 /** True when the row operates on local departure date `dateKey`. */
 export function transatOperatesOn(r: TransatRow, dateKey: string): boolean {
   return dateKey >= r.validFrom && dateKey <= r.validTo && (r.days === undefined || r.days.includes(isoDay(dateKey)));
+}
+
+/** True for a row the weekly AeroDataBox job observed (shown as "Flight data: AeroDataBox, updated {date}"). */
+export function transatLive(r: Pick<TransatRow, 'origin'>): boolean {
+  return r.origin === 'aerodatabox';
 }
 
 /** True when `checked` is more than TRANSAT_STALE_DAYS before `today`. */

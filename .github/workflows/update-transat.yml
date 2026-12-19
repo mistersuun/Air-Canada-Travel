@@ -1,0 +1,118 @@
+name: Update Air Transat Schedule
+
+# Weekly Air Transat (TS) departures from AeroDataBox (a licensed flight-data API) into public/data/transat.json.
+# OFF until the repository secret AERODATABOX_KEY exists: without it the script prints "skipping" and the run is a
+# green no-op. See docs/route-finder.md ("Live Air Transat data") for the set-up steps.
+
+on:
+  schedule:
+    # Every Tuesday at 07:23 UTC (about 2 am in Montréal, after the Monday schedule job).
+    - cron: '23 7 * * 2'
+  workflow_dispatch:  # Run it once by hand after adding the key
+
+concurrency:
+  group: update-transat
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # npm ci install scripts must not be able to read the write token.
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch Air Transat departures
+        id: fetch
+        # Fails (and writes nothing) on an HTTP, quota or schema error. Without the key it skips and exits 0.
+        # Free "Basic" plan = 400 API units a month: the defaults (7 days, YUL/YYZ/YQB = 84 units a run) fit if the
+        # job runs at most 4 times a month, so the 5th Tuesday is skipped below. Set the optional repository
+        # variables AERODATABOX_DAYS (up to 14) / AERODATABOX_AIRPORTS on a paid plan.
+        env:
+          AERODATABOX_KEY: ${{ secrets.AERODATABOX_KEY }}
+          AERODATABOX_PROVIDER: ${{ vars.AERODATABOX_PROVIDER }}
+          AERODATABOX_DAYS: ${{ vars.AERODATABOX_DAYS }}
+          AERODATABOX_AIRPORTS: ${{ vars.AERODATABOX_AIRPORTS }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ] && [ "$(date -u +%d | sed 's/^0//')" -gt 28 ] && [ -z "${AERODATABOX_DAYS}" ]; then
+            echo "Day of month > 28: skipping to stay inside the free plan's 400 units a month (set AERODATABOX_DAYS to run every week)"
+            exit 0
+          fi
+          python3 scripts/build-transat-live.py
+
+      - name: Did the data change?
+        id: diff
+        run: |
+          if git diff --quiet -- public/data/transat.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No change (or no key): nothing to commit."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo '### Data diff'
+              echo '```'
+              git diff --stat -- public/data/transat.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install pytest
+        if: steps.diff.outputs.changed == 'true'
+        run: pip install pytest==9.1.1
+
+      - name: Data tests (Python)
+        if: steps.diff.outputs.changed == 'true'
+        run: python -m pytest -q scripts/tests/test_transat_data.py scripts/tests/test_build_transat_live.py
+
+      - name: Set up Node
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Node dependencies
+        if: steps.diff.outputs.changed == 'true'
+        run: npm ci
+
+      - name: Data tests (Air Transat spec)
+        if: steps.diff.outputs.changed == 'true'
+        run: npx vitest run src/app/planner/transat.spec.ts
+
+      - name: Commit and push if changed
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/transat.json
+          git commit -m "chore: update Air Transat flights (AeroDataBox)"
+          # Other data workflows push to the same branch: rebase onto it and retry.
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3; do
+            git pull --rebase "$remote" "${GITHUB_REF_NAME}" && git push "$remote" "HEAD:${GITHUB_REF}" && exit 0
+            echo "push attempt $attempt failed; retrying"
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Open an issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Air Transat update failed ($(date -u +%Y-%m-%d))" \
+            --body "The update-transat workflow failed; transat.json was not changed. Check the AeroDataBox key, plan quota and plan. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

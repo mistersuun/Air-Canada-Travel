@@ -40,7 +40,17 @@ export interface Prefs {
   lastBackupAt: string | null;
   /** "My discount": the one airline this traveller's benefit is on (a one-item list of an IATA code). */
   benefitAirlines: string[];
+  /** One-pass trips: default flight limit (the traveller's own employee travel rules; a trip can override it). */
+  onePassFlights: number;
+  /** One-pass trips: default day limit. */
+  onePassDays: number;
+  /** Airports counted as "home area" (one-pass and From my airports). Empty = automatic (home plus nearby hubs). */
+  homeArea: string[];
 }
+
+export const ONE_PASS_FLIGHTS = 8;
+export const ONE_PASS_DAYS = 30;
+export const MAX_HOME_AREA = 6;
 
 export const BENEFIT_AIRLINES: readonly string[] = ['AC', 'TS'];
 
@@ -65,6 +75,9 @@ export const DEFAULT_PREFS: Readonly<Prefs> = Object.freeze({
   favourites: [] as string[],
   lastBackupAt: null,
   benefitAirlines: ['AC'] as string[],
+  onePassFlights: ONE_PASS_FLIGHTS,
+  onePassDays: ONE_PASS_DAYS,
+  homeArea: [] as string[],
 }) as Readonly<Prefs>;
 
 const HUB_CODES = new Set(HUBS.map(h => h.code));
@@ -102,6 +115,10 @@ function sanitizeBenefits(v: unknown): string[] {
   return has('AC') ? ['AC'] : has('TS') ? ['TS'] : ['AC'];
 }
 
+function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
+}
+
 /** Coerce anything (parsed JSON, a patch) into valid Prefs; unknown or invalid fields take defaults. */
 export function sanitizePrefs(raw: unknown): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -124,6 +141,10 @@ export function sanitizePrefs(raw: unknown): Prefs {
     lastBackupAt: typeof r['lastBackupAt'] === 'string' && !Number.isNaN(Date.parse(r['lastBackupAt']))
       ? new Date(r['lastBackupAt']).toISOString() : d.lastBackupAt,
     benefitAirlines: sanitizeBenefits(r['benefitAirlines']),
+    onePassFlights: clampInt(r['onePassFlights'], 1, 30, d.onePassFlights),
+    onePassDays: clampInt(r['onePassDays'], 1, 120, d.onePassDays),
+    homeArea: Array.isArray(r['homeArea'])
+      ? [...new Set(r['homeArea'].filter(isHubCode))].slice(0, MAX_HOME_AREA) : [],
   };
 }
 

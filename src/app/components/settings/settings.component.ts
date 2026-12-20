@@ -7,6 +7,7 @@ import { PhotoService } from '../../state/photo.service';
 import {
   MAX_LAYOVER_OPTIONS, MIN_CONNECT_OPTIONS, PrefsService, THEMES, ThemePref, TimeFormat,
 } from '../../state/prefs.service';
+import { SettingsOnePassComponent } from '../../one-pass/settings-one-pass.component';
 import { SettingsTransatComponent } from './settings-transat.component';
 import { GlassSheetComponent } from '../../ui/glass-sheet.component';
 import { SegComponent, SegOption } from '../../ui/seg.component';
@@ -42,7 +43,7 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
   standalone: true,
   imports: [
     GlassSheetComponent, SegComponent, IconComponent, SettingsDataComponent, SettingsHistoryComponent, DataCreditsComponent,
-    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent, SettingsTransatComponent,
+    SettingsProfileComponent, SettingsFilesComponent, SettingsBackgroundComponent, ClimateCreditComponent, GroundCreditComponent, SettingsTransatComponent, SettingsOnePassComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -112,6 +113,8 @@ const LANGUAGE_LABEL: Record<LanguagePref, MsgKey> = {
         </section>
 
         <app-settings-transat />
+
+        <app-settings-one-pass />
 
         <app-settings-profile />
 

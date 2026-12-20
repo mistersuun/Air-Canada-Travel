@@ -431,3 +431,32 @@ a date shows the flights that day (a `route` row has no weekdays, so it is liste
 A side with nothing says so plainly. Entry point: a "Compare side by side" link next to the "also flies this
 route" chip (`ui/transat-also.component.ts`), which appears on the destination page and in search results only when
 the other airline serves the pair.
+
+## One-pass trips and From my airports
+
+For a traveller whose trip stays open until the first of: a flight lands at the trip's origin, N days pass since the
+first flight, or N flights are flown. The app only counts (`one-pass/count.ts`, pure, specs next to it); the limits
+(default 8 flights, 30 days) are the traveller's own settings (Settings once, a per-trip override), with the neutral
+note "Limits come from your employee travel rules; check them on your employee travel site." No policy text is kept.
+
+- **Trip mode.** `Trip.onePass = { origin, start, maxFlights, maxDays }`, switched on in the Plan tab's edit mode (origin
+  defaults to the home airport, start to the first flight). Counted: every sector of every flight leg that is not
+  abandoned, missed or skipped (planned ones too: the counter shows the plan); a one-stop leg is two sectors; ground legs
+  are never counted. Day 1 is the first flight's date, day `maxDays` the last day; "Closes by" is that date. Red flags on a
+  leg: lands at the origin, the flight number `maxFlights`, a flight after the last day, any flight after the closing one.
+  Status: Open, Closes on this flight (a closing flight is planned), Closed (it is past or boarded, or day `maxDays` is over).
+  A file holding a one-pass trip is schema 2, so an older app reads it read-only instead of dropping the field.
+- **Where next?** (`where-next.component.ts`, only while Open). From the last flight's arrival, or any other home-area
+  airport when you are home. (i) Nonstop destinations on the traveller's airline within the days left, with published
+  weekdays; (ii) "Come home without closing": nonstop to the other home-area airports, each with the ground link to the origin
+  city from `ground.json` (operator, ride and stations of the timetable for that day, else "check bus/train options";
+  never an estimate); (iii) "Close the trip: fly to {origin}", last. Tapping a row lists dated flights with published
+  times; tapping one adds the leg. Air Transat rows without times (day-level, route-only) list the route but cannot be added.
+- **From my airports** (`/nearby`, lazy, linked from Home and from a one-pass trip). `one-pass/network.ts` builds, for each
+  home-area airport, the nonstop destinations in a date range with weekdays ("daily", "Tue, Sat", "season only" for
+  route-only Air Transat rows), a region filter (Europe, Sun, Canada, US, other) and the "Out YUL, back YQB ✓" highlight:
+  the destination also flies back to a different home-area airport. One airline per person, from "My discount".
+- **Home area.** The traveller's own set of hubs (`prefs.homeArea`, edited on /nearby), else the home airport plus the
+  Canadian hubs within about 550 km (YUL: YOW, YQB, YYZ; Toronto's island airport YTZ is left out, add it by hand).
+  Ground timetables exist only for YUL–Québec and YUL–Ottawa today; Toronto says "check bus/train options".
+- **Text** lives in `one-pass/one-pass-text.ts` (lazy, EN and fr-CA); the main catalogues only gained the Home link and the page title.

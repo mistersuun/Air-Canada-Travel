@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, booleanAttribute, computed, inject,
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { t } from '../../../i18n/t';
+import { legFlags, onePassState, type SectorFlag } from '../../../one-pass/count';
+import { op } from '../../../one-pass/one-pass-text';
 import { IconComponent } from '../../../components/shared/icons.component';
 import { GroupService } from '../../../group/group.service';
 import { AvatarChipComponent } from '../../../group/ui/avatar-chip.component';
@@ -25,6 +27,15 @@ import { compactSummary, countdown, homeLabel, legRows, needsReturn, partyLabel,
  *   <app-trip-card [trip]="t" mode="button" (legPick)="…" (partyPick)="…" />   plan tab
  *   <app-trip-card [trip]="t" compact mode="link" />    a later trip: header and one summary line
  */
+function flagText(flag: SectorFlag, n: number, day: number, max: number, maxDays: number, dest: string): string {
+  switch (flag) {
+    case 'origin': return op('onepass.flag.origin', { code: dest });
+    case 'last': return op('onepass.flag.last', { n, max });
+    case 'late': return op('onepass.flag.late', { day, max: maxDays });
+    default: return op('onepass.flag.after');
+  }
+}
+
 @Component({
   selector: 'app-trip-card',
   standalone: true,
@@ -103,6 +114,9 @@ import { compactSummary, countdown, homeLabel, legRows, needsReturn, partyLabel,
         @if (r.status) { <app-leg-status-tag [status]="r.status" /> }
         @else if (r.provenance) { <app-provenance-tag [value]="r.provenance" /> }
       </span>
+      @for (f of flagsOf(r.id); track f) {
+        <span class="tl__flag" data-op-flag><app-icon name="warning" [size]="13" [strokeWidth]="2.4" />{{ f }}</span>
+      }
       <span class="tl__m tn">{{ r.meta }}@if (r.listing && mode() === 'link') {<span class="tl__lst ui-tag" [class.ui-tag--teal]="r.listing.open" [class.ui-tag--neutral]="!r.listing.open" data-listing>{{ r.listing.label }}</span>}@if (r.status && r.provenance) {<span class="ui-visually-hidden"> · </span><app-provenance-tag class="tl__pv" [value]="r.provenance" />}</span>
     </ng-template>
   `,
@@ -157,6 +171,8 @@ import { compactSummary, countdown, homeLabel, legRows, needsReturn, partyLabel,
     .tl__pv ::ng-deep .ui-tag { font-size: 10.5px; padding: 1px 7px; }
     .is-done .tl__t { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--ink-3); }
     .is-done .tl__ic b { background: var(--fill); color: var(--ink-3); }
+    .tl__flag { display: flex; align-items: flex-start; gap: 5px; margin-top: 3px; font-size: 12.5px; font-weight: 650; color: var(--red-ink); }
+    .tl__flag app-icon { flex: none; margin-top: 2px; color: var(--red); }
     .tl__none { padding: 0 0 12px 32px; }
     .tl__end { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 650; font-size: 14px; }
     .tl__ret { flex-basis: 100%; padding-left: 32px; font-size: 12.5px; font-weight: 500; }
@@ -206,7 +222,22 @@ export class TripCardComponent {
   private readonly nowMin = computed(() => Math.floor(this.state.nowMs() / 60_000) * 60_000);
   protected readonly tries = computed(() => (this.showTries() ? triesHomeLeft(this.trip(), this.state.connect(), this.nowMin()) : null));
 
-  protected readonly noReturn = computed(() => this.trip().legs.length > 0 && needsReturn(this.trip()));
+  protected readonly noReturn = computed(() => this.trip().legs.length > 0 && !this.trip().onePass && needsReturn(this.trip()));
+
+  /** One-pass trips: the red lines of each leg (lands at the origin, the last allowed flight, after the last day). */
+  private readonly flagMap = computed(() => {
+    const st = onePassState(this.trip(), this.state.todayKey());
+    const map = new Map<string, string[]>();
+    if (!st) return map;
+    for (const l of this.trip().legs) {
+      const lines = legFlags(st, l.id).map(({ flag, sector }) => flagText(flag, sector.n, sector.day, st.maxFlights, st.maxDays, sector.ref.dest));
+      if (lines.length) map.set(l.id, [...new Set(lines)]);
+    }
+    return map;
+  });
+  protected flagsOf(legId: string): string[] {
+    return this.flagMap().get(legId) ?? [];
+  }
 
   protected returnQuery(): Record<string, string> {
     return { ...this.state.globalParams(), ...tripQuery('return') };

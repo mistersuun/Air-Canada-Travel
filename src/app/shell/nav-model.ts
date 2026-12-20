@@ -6,7 +6,7 @@ export type NavSection = 'explore' | 'map' | 'trips' | 'calendar';
 
 export function navSection(path: string): NavSection {
   if (path.startsWith('/map')) return 'map';
-  if (/^\/(trips|today|saved|meetup)(\/|$)/.test(path)) return 'trips';
+  if (/^\/(trips|today|saved|meetup|nearby)(\/|$)/.test(path)) return 'trips';
   if (path.startsWith('/calendar')) return 'calendar';
   return 'explore'; // '/', /to/*, /flight/*, /reach/*
 }
@@ -17,7 +17,7 @@ export function navSection(path: string): NavSection {
  * a shared link → g/:id), not tab roots.
  */
 export function isDetailPath(path: string): boolean {
-  return /^\/(to|flight|calendar|today|reach|search|profile|logbook|places|saved|weekend|commute|meetup|g)(\/|$)/.test(path) || /^\/trips\/[^/]+/.test(path);
+  return /^\/(to|flight|calendar|today|reach|search|profile|logbook|places|saved|weekend|commute|meetup|nearby|g)(\/|$)/.test(path) || /^\/trips\/[^/]+/.test(path);
 }
 
 /** The desktop top nav is replaced by the destination hero's own buttons. */

@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { t } from '../../../i18n/t';
+import { OnePassCounterComponent } from '../../../one-pass/one-pass-counter.component';
+import { WhereNextComponent } from '../../../one-pass/where-next.component';
 import { IconComponent } from '../../../components/shared/icons.component';
 import { AppStateService } from '../../../state/app-state.service';
 import type { Trip } from '../../../trips/model';
@@ -23,7 +25,7 @@ import { TripEditComponent } from './trip-edit.component';
 @Component({
   selector: 'app-plan-tab',
   standalone: true,
-  imports: [IconComponent, TripChangesComponent, TripCardComponent, LegSheetComponent, PartySheetComponent, TripEditComponent],
+  imports: [IconComponent, TripChangesComponent, TripCardComponent, LegSheetComponent, PartySheetComponent, TripEditComponent, OnePassCounterComponent, WhereNextComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pt">
@@ -37,8 +39,14 @@ import { TripEditComponent } from './trip-edit.component';
       @if (editing() && !trips.readOnly()) {
         <app-trip-edit [trip]="trip()" (deleted)="afterDelete()" />
       }
+      @if (trip().onePass) {
+        <app-one-pass-counter [trip]="trip()" />
+      }
       <app-trip-changes [trip]="trip()" [compact]="true" />
       <app-trip-card [trip]="trip()" mode="button" (legPick)="openLeg($event)" (partyPick)="partyOpen.set(true)" />
+      @if (trip().onePass && !trips.readOnly()) {
+        <app-where-next [trip]="trip()" />
+      }
       @if (warnReturn()) {
         <p class="note note--amber" data-return-warning>
           <app-icon name="warning" [size]="16" />
@@ -79,7 +87,7 @@ export class PlanTabComponent {
   protected readonly editing = signal(false);
   /** 'Seville → Lisbon → Porto' for a multi-stop trip. */
   protected readonly stopsLine = computed(() => isMultiStop(this.trip()) ? tripStops(this.trip()).map(s => s.place.name).join(' → ') : null);
-  protected readonly warnReturn = computed(() => returnNotListed(this.trip(), this.state.nowMs()));
+  protected readonly warnReturn = computed(() => !this.trip().onePass && returnNotListed(this.trip(), this.state.nowMs()));
   /** The open leg, when it belongs to this trip. */
   protected readonly sheetLeg = computed(() => {
     const id = this.leg();

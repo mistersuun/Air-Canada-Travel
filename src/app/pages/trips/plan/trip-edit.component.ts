@@ -1,3 +1,4 @@
+import { OnePassEditComponent } from '../../../one-pass/one-pass-edit.component';
 import { AcOnlyNoteComponent } from '../../../ui/ac-only-note.component';
 import { ElementRef, afterNextRender, Injector, ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 
@@ -32,7 +33,7 @@ interface Msg { key: MsgKey; params?: MsgParams }
 @Component({
   selector: 'app-trip-edit',
   standalone: true,
-  imports: [AcOnlyNoteComponent, PlaceSearchComponent],
+  imports: [AcOnlyNoteComponent, PlaceSearchComponent, OnePassEditComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="ui-card te" data-edit [attr.aria-label]="t('trips.edit.aria')">
@@ -48,6 +49,8 @@ interface Msg { key: MsgKey; params?: MsgParams }
         <button type="button" class="ui-btn ui-btn--sm ui-btn--dark" data-outbound-save
                 [disabled]="!outDate() || outDate() === trip().outboundDate" (click)="saveDate()">{{ t('trips.edit.changeDate') }}</button>
       </div>
+
+      <app-one-pass-edit [trip]="trip()" />
 
       <section class="te__sec">
         <h3 class="ui-h3" tabindex="-1" data-stops-h>{{ t('trips.edit.stops') }}</h3>

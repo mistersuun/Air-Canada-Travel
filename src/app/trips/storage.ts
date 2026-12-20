@@ -17,7 +17,7 @@ import { InjectionToken } from '@angular/core';
 import { MAX_STOPS } from './stops';
 import { isDateKey, isValidTimeZone } from '../utils/time';
 import {
-  Alternate, FLIGHTLOG_CORRUPT_KEY, FLIGHTLOG_SCHEMA, Stop, FLIGHTLOG_KEY, FlightLeg, FlightLog, FlightRef, GROUND_MODES, GroundLeg,
+  Alternate, OnePass, FLIGHTLOG_CORRUPT_KEY, FLIGHTLOG_SCHEMA, Stop, FLIGHTLOG_KEY, FlightLeg, FlightLog, FlightRef, GROUND_MODES, GroundLeg,
   GroundMode, GroundTimes, LEG_STATUSES, LegEnd, LegStatus, LoadNote, OUTCOME_KINDS, Outcome, OutcomeKind,
   PendingChange, Place, PrepState, TRIPS_CORRUPT_KEY, TRIPS_KEY, TRIPS_SCHEMA, Trip, TripLeg, TripsFile, schemaFor,
   emptyFlightLog, emptyTripsFile,
@@ -242,6 +242,15 @@ export function sanitizeStop(raw: unknown): Stop | null {
   return { id, place, arriveDate: arrive, ...(leave && leave >= arrive ? { leaveDate: leave } : {}) };
 }
 
+/** A one-pass setting, or null when it is not usable. */
+export function sanitizeOnePass(raw: unknown): OnePass | null {
+  const o = obj(raw);
+  const origin = o && code(o['origin']);
+  const start = o && dateKey(o['start']);
+  if (!o || !origin || !start) return null;
+  return { origin, start, maxFlights: int(o['maxFlights'], 1, 30, 8), maxDays: int(o['maxDays'], 1, 120, 30) };
+}
+
 /** Coerces anything into a valid Trip, or null when it cannot be one. Never throws. */
 export function sanitizeTrip(raw: unknown): Trip | null {
   try {
@@ -271,6 +280,7 @@ export function sanitizeTrip(raw: unknown): Trip | null {
     const stopIds = new Set<string>();
     const stops = arr(r['stops']).slice(0, MAX_STOPS).map(sanitizeStop)
       .filter((x): x is Stop => !!x && !stopIds.has(x.id) && !!stopIds.add(x.id));
+    const onePass = sanitizeOnePass(r['onePass']);
     const now = new Date(0).toISOString();
     const createdAt = iso(r['createdAt']) ?? now;
     const shared = obj(r['sharedFrom']);
@@ -282,6 +292,7 @@ export function sanitizeTrip(raw: unknown): Trip | null {
       updatedAt: iso(r['updatedAt']) ?? createdAt,
       goal,
       ...(stops.length ? { stops } : {}),
+      ...(onePass ? { onePass } : {}),
       party: {
         count: int(p['count'], 1, 9, 1),
         stayTogether: typeof p['stayTogether'] === 'boolean' ? p['stayTogether'] : true,

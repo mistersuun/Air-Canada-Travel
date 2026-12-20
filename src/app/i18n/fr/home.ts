@@ -11,6 +11,7 @@ export const home: Translation<typeof en> = {
   'home.flightsShown': 'Vols affichés',
   'home.plusConnections': '+ Correspondances',
   'home.commute': 'Navettage vers la base ›',
+  'home.nearby': 'Depuis mes aéroports ›',
   'home.meetup': 'Rencontre ›',
   'home.weekendFinder': 'Fins de semaine ›',
   'home.destinations': 'Destinations',

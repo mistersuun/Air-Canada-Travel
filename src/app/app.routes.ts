@@ -95,6 +95,12 @@ export const routes: Routes = [
     title: 'shell.title.compareAirlines',
   },
   {
+    // From my airports: nonstop destinations from the home-area airports (one-pass trips), lazy.
+    path: 'nearby',
+    loadComponent: () => import('./one-pass/nearby.page').then(m => m.NearbyPage),
+    title: 'shell.title.nearby',
+  },
+  {
     path: 'trips',
     loadComponent: () => import('./pages/trips/trips.page').then(m => m.TripsPage),
     title: 'shell.title.trips',

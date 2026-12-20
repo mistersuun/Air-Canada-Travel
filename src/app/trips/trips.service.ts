@@ -27,7 +27,7 @@ import { addDays, diffDays } from '../utils/time';
 import {
   Alternate, FlightLeg, FlightLog, FlightRef, Place, Stop, GroundLeg, GroundMode, GroundTimes, LegEnd, LegStatus, LoadNote, NewTrip,
   FLIGHTLOG_KEY, Outcome, TRIPS_SCHEMA, FLIGHTLOG_SCHEMA, schemaFor, calendarKey, OutcomeKind, SharedTripPreview, TRIPS_KEY, Trip, TripLeg, TripsFile, defaultTripName, instanceKey,
-  isFinalStatus,
+  isFinalStatus, OnePass,
 } from './model';
 import { MAX_STOPS, withStop, withoutStop } from './stops';
 import { decodeTripShare, encodeTripShare, shareUrl } from './share-codec';
@@ -668,6 +668,14 @@ export class TripsService {
   /** Records the export and exactly which flights (with their times) the calendar file holds. */
   markCalendarExported(id: string): void {
     this.update(id, t => ({ ...t, calendarExportedAt: this.iso(), calendarRefs: calendarRefsOf(t) }));
+  }
+
+  /** Switches one-pass mode on (with its origin, start date and limits) or off (null). */
+  setOnePass(id: string, onePass: OnePass | null): void {
+    this.update(id, t => {
+      const { onePass: _drop, ...rest } = t;
+      return onePass ? { ...rest, onePass: { ...onePass } } : rest;
+    });
   }
 
   archive(id: string, archived = true): void {

@@ -112,6 +112,7 @@ interface ListRow {
             <a class="wkend ui-link" routerLink="/weekend" [queryParams]="state.globalParams()">{{ t('home.weekendFinder') }}</a>
             <a class="wkend ui-link" routerLink="/commute" [queryParams]="state.globalParams()">{{ t('home.commute') }}</a>
             <a class="wkend ui-link" routerLink="/meetup" [queryParams]="state.globalParams()" data-link-meetup>{{ t('home.meetup') }}</a>
+            <a class="wkend ui-link" routerLink="/nearby" [queryParams]="state.globalParams()" data-link-nearby>{{ t('home.nearby') }}</a>
             <app-surprise-sheet [entries]="results()" [timeFormat]="state.timeFormat()" />
           </div>
         </div>

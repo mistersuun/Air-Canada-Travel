@@ -17,7 +17,8 @@ export const FLIGHTLOG_CORRUPT_KEY = 'ac.flightlog.corrupt';
  *   2: optional `stops` (see Stop). Migration 1 -> 2 is the identity: a v1 trip
  *      has no stops, which means "one stop, the goal". Nothing is rewritten or
  *      dropped, so a v1 file loads losslessly and a v2 file is never overwritten
- *      by an older app (it reads it as newer, i.e. read-only).
+ *      by an older app (it reads it as newer, i.e. read-only). `onePass` (one-pass mode) is written the same way:
+ *      a file holding one is schema 2, so an older app never drops it.
  * The flight log keeps its own schema number.
  */
 export const TRIPS_SCHEMA = 2;
@@ -26,8 +27,8 @@ export const FLIGHTLOG_SCHEMA = 1;
  * The schema number to write: 1 while no trip has stops (so an older app keeps
  * reading and writing the file), 2 as soon as one does.
  */
-export function schemaFor(trips: readonly Pick<Trip, 'stops'>[]): 1 | 2 {
-  return trips.some(t => t.stops?.length) ? 2 : 1;
+export function schemaFor(trips: readonly Pick<Trip, 'stops' | 'onePass'>[]): 1 | 2 {
+  return trips.some(t => t.stops?.length || t.onePass) ? 2 : 1;
 }
 
 export type Provenance = 'scheduled' | 'estimated' | 'saved' | 'unknown';
@@ -161,6 +162,20 @@ export interface Stop {
   leaveDate?: string;                // dateKey you leave, when known
 }
 
+/**
+ * One-pass mode: the trip stays open until the first of (a) a flight lands at `origin`, (b) `maxDays` days after
+ * `start`, (c) `maxFlights` flights. The limits come from the traveller's own employee travel rules (Settings holds
+ * the defaults); nothing about those rules is kept in the app. See one-pass/count.ts.
+ */
+export interface OnePass {
+  /** Airport code the trip is billed at when a flight lands there. */
+  origin: string;
+  /** Date of the first flight (local), day 1 of the day count. */
+  start: string;
+  maxFlights: number;
+  maxDays: number;
+}
+
 export interface Trip {
   v: 1;
   id: string;                        // 10 chars base36 from crypto.getRandomValues
@@ -169,6 +184,8 @@ export interface Trip {
   goal: Place;                       // the first stop
   /** Stops after the goal, in order (absent = none). */
   stops?: Stop[];
+  /** One-pass mode (absent = an ordinary trip). */
+  onePass?: OnePass;
   party: Party;
   fromHub: string;                   // 'YUL', one of HUBS
   homeAirport: string;               // where "home" is; defaults to fromHub

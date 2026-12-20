@@ -23,6 +23,7 @@ describe('sanitizePrefs', () => {
     expect(p).toEqual({
       hub: 'YVR', region: 'All', showConnections: false, theme: 'auto', language: 'auto', timeFormat: '12h',
       minConnect: 90, maxLayover: 360, allowOvernight: false, listingHours: 72, favourites: ['LHR', 'ATH', 'DJT'], lastBackupAt: null, benefitAirlines: ['AC'],
+      onePassFlights: 8, onePassDays: 30, homeArea: [],
     });
   });
 

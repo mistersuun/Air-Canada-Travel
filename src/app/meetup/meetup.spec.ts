@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetScheduleSource, setScheduleSource, type ScheduleRoute } from '../data/schedule-index';
 import type { TransatRow } from '../planner/transat';
-import { candidateDests, computeMeetup, hostDests, sanitizeSide, stayWindows, tripsOn, MAX_SEASON_DAYS, MAX_WINDOW_DAYS, type MeetEnv, type MeetSide } from './meetup';
+import { cityCodes, cityKey, computeDetail, computeMeetup, reachCities, sanitizeSide, stayWindows, tripsOn, MAX_WINDOW_DAYS, type MeetEnv, type MeetPlace, type MeetSide } from './meetup';
 
 const rec = (flightNumber: string, departure: string, arrival: string, days = 'Mon,Tue,Wed,Thu,Fri,Sat,Sun') => ({
   fromDate: '2027-01-01', toDate: '2027-03-31', days, flightNumber, departure, arrival, aircraft: '789',
@@ -45,20 +45,15 @@ describe('sanitizeSide', () => {
   });
 });
 
-describe('candidates and carriers', () => {
-  it('lists destinations both can fly to and back from', () => {
-    expect(candidateDests(side(), side({ home: 'YYZ' }), [])).toEqual(['CUN', 'LIS']);
-  });
-  it('a TS person has no AC flights', () => {
+describe('carriers', () => {
+  it('a TS person has no AC flights, an AC person no TS flights', () => {
     expect(tripsOn(side({ carrier: 'TS' }), 'YUL', 'LIS', '2027-01-12', { ts: [] })).toEqual([]);
     expect(tripsOn(side(), 'YUL', 'LIS', '2027-01-12', { ts: [] })[0].legs[0]).toMatchObject({ carrier: 'AC', flight: 'AC880', conf: 'timed', arrDate: '2027-01-13' });
+    expect(tripsOn(side(), 'YUL', 'FAO', '2027-01-12', { ts: [tsRow({})] })).toEqual([]);
   });
-  it('Air Transat rows count only for a person with TS', () => {
-    const ts = [tsRow({}), tsRow({ from: 'FAO', to: 'YUL' })];
-    expect(candidateDests(side({ carrier: 'TS' }), side({ home: 'YYZ', carrier: 'TS' }), ts)).not.toContain('FAO'); // YYZ has no TS row
-    const both = [...ts, tsRow({ from: 'YYZ' }), tsRow({ from: 'FAO', to: 'YYZ' })];
-    expect(candidateDests(side({ carrier: 'TS' }), side({ home: 'YYZ', carrier: 'TS' }), both)).toEqual(['FAO']);
-    expect(candidateDests(side({ carrier: 'AC' }), side({ home: 'YYZ', carrier: 'TS' }), both)).not.toContain('FAO');
+  it('a route listed only the other way is season level, never a made-up timed flight', () => {
+    const back = tsRow({ from: 'FAO', to: 'YUL', confidence: 'timed', days: '1234567', flight: 'TS1', dep: '10:00', arr: '12:00', arrDay: 0 });
+    expect(tripsOn(side({ carrier: 'TS' }), 'YUL', 'FAO', '2027-01-12', { ts: [back] })[0]).toMatchObject({ conf: 'season', legs: [{ flight: null, dep: null }] });
   });
 });
 
@@ -77,85 +72,191 @@ describe('TS confidence', () => {
   });
 });
 
-describe('computeMeetup', () => {
-  it('finds shared stays with overlap nights and options for both people', async () => {
-    const r = await computeMeetup(side({ minNights: 3 }), side({ home: 'YYZ', minNights: 3 }), env());
-    const lis = r.dests.find(d => d.dest === 'LIS')!;
-    expect(lis).toBeTruthy();
-    const w = lis.windows[0];
-    expect(w.nights).toBeGreaterThanOrEqual(3);
-    expect(w.a.out[0].legs[0].flight).toBe('AC880');
-    expect(w.b.out[0].legs[0].flight).toBe('AC900');
-    expect(w.a.back[0].legs[0].flight).toBe('AC881');
-    expect(w.start).toBe('2027-01-12'); // both arrive on the 12th (leave on the 11th overnight)
-    expect(lis.count).toBeGreaterThan(1);
+describe('city grouping', () => {
+  it('groups the airports of one city and leaves the rest alone', () => {
+    expect(cityKey('ORY')).toBe('CDG');
+    expect(cityKey('LGW')).toBe('LHR');
+    expect(cityCodes('CDG')).toEqual(['CDG', 'ORY']);
+    expect(cityKey('LIS')).toBe('LIS');
+    expect(cityCodes('LIS')).toEqual(['LIS']);
+  });
+});
+
+const keys = (r: { places: MeetPlace[] }) => r.places.map(p => p.key);
+const place = (r: { places: MeetPlace[] }, k: string) => r.places.find(p => p.key === k)!;
+const a = () => side();
+const b = () => side({ home: 'YYZ' });
+
+describe('computeMeetup: where both fly', () => {
+  it('lists the places both airlines serve, with the days each person can leave and the shared days', async () => {
+    const r = await computeMeetup(a(), b(), env());
+    expect(keys(r)).toEqual(['LIS', 'CUN']);   // shared dates first, most days first
+    const lis = place(r, 'LIS');
+    expect(lis.a).toMatchObject({ kind: 'days', stops: 0, carrier: 'AC' });
+    expect(lis.a.days).toHaveLength(15);       // daily over 2027-01-11 .. 2027-01-25
+    expect(lis.both).toHaveLength(15);
+    const cun = place(r, 'CUN');
+    expect(cun.a.days).toEqual(['2027-01-16', '2027-01-23']);   // Saturdays only
+    expect(cun.both).toEqual(['2027-01-16', '2027-01-23']);
+    expect(r.why).toBeNull();
     expect(r.usesTs).toBe(false);
-    expect(r.hasUntimed).toBe(false);
   });
 
-  it('respects min nights, max nights and each window', async () => {
-    const tight = await computeMeetup(side({ from: '2027-01-11', to: '2027-01-14', minNights: 4 }), side({ home: 'YYZ', from: '2027-01-11', to: '2027-01-14', minNights: 4 }), env());
-    expect(tight.dests).toEqual([]);
-    const r = await computeMeetup(side({ maxNights: 3 }), side({ home: 'YYZ' }), env());
-    for (const d of r.dests) for (const w of d.windows) expect(w.nights).toBeLessThanOrEqual(3);
+  it('shared days are a bonus layer: a place with no shared day still shows, after the ones with shared days', async () => {
+    setScheduleSource([...ROUTES, route('YUL', 'BCN', rec('AC11', '21:00', '09:00', 'Mon')), route('YYZ', 'BCN', rec('AC12', '21:00', '09:00', 'Tue'))]);
+    const r = await computeMeetup(a(), b(), env());
+    const bcn = place(r, 'BCN');
+    expect(bcn.both).toEqual([]);
+    expect(bcn.tier).toBe(2);
+    expect(keys(r).indexOf('BCN')).toBeGreaterThan(keys(r).indexOf('CUN'));
   });
 
-  it('weekly flights only match on their weekday, and CUN needs both on Saturdays', async () => {
-    const r = await computeMeetup(side({ from: '2027-01-11', to: '2027-01-31', minNights: 7, maxNights: 7 }), side({ home: 'YYZ', from: '2027-01-11', to: '2027-01-31', minNights: 7, maxNights: 7 }), env());
-    const cun = r.dests.find(d => d.dest === 'CUN')!;
-    expect(cun.windows[0]).toMatchObject({ start: '2027-01-16', end: '2027-01-23', nights: 7 });
+  it('a place only one airline serves is not shared; a person with no shared airline sees only their own places', async () => {
+    const r = await computeMeetup(a(), b(), env());
+    expect(keys(r)).not.toContain('NCE');   // only YUL flies there
+    const ac = await computeMeetup(side({ carrier: 'TS' }), side({ home: 'YYZ' }), env());
+    expect(ac.places).toEqual([]);          // no Air Canada + Air Transat mixing, and no TS rows
   });
 
-  it('ranks by nights, then fewer stops, then earlier', async () => {
-    const r = await computeMeetup(side({ from: '2027-01-11', to: '2027-01-31', maxNights: 7 }), side({ home: 'YYZ', from: '2027-01-11', to: '2027-01-31', maxNights: 7 }), env());
-    expect(r.dests.map(d => d.dest)).toEqual(['LIS', 'CUN']); // LIS reaches 7 nights too but starts earlier
-    for (let i = 1; i < r.dests.length; i++) expect(r.dests[i - 1].nights).toBeGreaterThanOrEqual(r.dests[i].nights);
-  });
-
-  it('puts timed options above day-level and season-level, and says so', async () => {
-    const ts = [
-      tsRow({ from: 'YUL', to: 'FAO' }), tsRow({ from: 'FAO', to: 'YUL' }), tsRow({ from: 'YYZ', to: 'FAO' }), tsRow({ from: 'FAO', to: 'YYZ' }),
-    ];
-    const bcn = [0, 1].flatMap(i => [
-      tsRow({ from: i ? 'YYZ' : 'YUL', to: 'BCN', confidence: 'timed', days: '1234567', flight: 'TS260', dep: '21:00', arr: '09:30', arrDay: 1 }),
-      tsRow({ from: 'BCN', to: i ? 'YYZ' : 'YUL', confidence: 'timed', days: '1234567', flight: 'TS261', dep: '11:00', arr: '13:30', arrDay: 0 }),
-    ]);
-    const both: Partial<MeetSide> = { carrier: 'TS' };
-    const r = await computeMeetup(side(both), side({ ...both, home: 'YYZ' }), env({ ts: [...ts, ...bcn] }));
-    const fao = r.dests.find(d => d.dest === 'FAO')!;
-    expect(fao.conf).toBe('season');
-    expect(r.dests.findIndex(d => d.dest === 'FAO')).toBe(r.dests.length - 1);
-    expect(r.dests[0].conf).toBe('timed');
-    expect(r.usesTs).toBe(true);
+  it('Air Transat route-only rows (days not published) never make a shared place vanish', async () => {
+    // AC YUL <-> CDG daily; TS YYZ -> CDG as ONE route-only row, no return row, no days.
+    setScheduleSource([...ROUTES, route('YUL', 'CDG', rec('AC870', '21:00', '10:00')), route('CDG', 'YUL', rec('AC871', '12:00', '14:00'))]);
+    const ts = [tsRow({ from: 'YYZ', to: 'CDG' })];
+    const r = await computeMeetup(side(), side({ home: 'YYZ', carrier: 'TS' }), env({ ts }));
+    const paris = place(r, 'CDG');
+    expect(paris).toBeTruthy();
+    expect(paris.a).toMatchObject({ kind: 'days', carrier: 'AC' });
+    expect(paris.a.days).toHaveLength(15);
+    expect(paris.b).toMatchObject({ kind: 'season', carrier: 'TS', days: [], conf: 'season' });
+    expect(paris.both).toEqual([]);            // never invent days
+    expect(paris.tier).toBe(1);
     expect(r.hasUntimed).toBe(true);
-    expect(fao.windows[0].a.out[0].legs[0]).toMatchObject({ flight: null, dep: null, carrier: 'TS' });
+    expect(r.usesTs).toBe(true);
   });
 
-  it('caps the list and reports the total', async () => {
-    const r = await computeMeetup(side(), side({ home: 'YYZ' }), env({ maxResults: 1 }));
-    expect(r.dests).toHaveLength(1);
-    expect(r.total).toBe(2);
+  it('works for Air Transat out of YUL too, and when the TS row is listed only the other way', async () => {
+    setScheduleSource([...ROUTES, route('YYZ', 'CDG', rec('AC872', '20:00', '10:00')), route('CDG', 'YYZ', rec('AC873', '12:00', '14:00'))]);
+    const r = await computeMeetup(side({ carrier: 'TS' }), side({ home: 'YYZ' }), env({ ts: [tsRow({ from: 'CDG', to: 'YUL' })] }));
+    expect(place(r, 'CDG').a.kind).toBe('season');
+    expect(place(r, 'CDG').b.kind).toBe('days');
   });
 
-  it('cuts a very long window and stops at the time budget', async () => {
+  it('one place per city: AC to LHR and TS to LGW both show London, ORY counts for Paris', async () => {
+    setScheduleSource([...ROUTES, route('YUL', 'LHR', rec('AC864', '19:00', '07:00')), route('LHR', 'YUL', rec('AC865', '10:00', '12:00')), route('YUL', 'ORY', rec('AC9', '19:00', '08:00'))]);
+    const ts = [
+      tsRow({ from: 'YYZ', to: 'LGW', confidence: 'pattern', days: '37' }),
+      tsRow({ from: 'YYZ', to: 'ORY', confidence: 'pattern', days: '1' }),
+    ];
+    const r = await computeMeetup(side(), side({ home: 'YYZ', carrier: 'TS' }), env({ ts }));
+    expect(keys(r)).toContain('LHR');
+    expect(keys(r)).not.toContain('LGW');
+    expect(place(r, 'LHR').b.days).toEqual(['2027-01-13', '2027-01-17', '2027-01-20', '2027-01-24']);   // Wed, Sun
+    expect(place(r, 'LHR').codes).toContain('LGW');
+    // YUL has no nonstop to CDG, only ORY: still Paris (key CDG), with the ORY days.
+    const paris = place(r, 'CDG');
+    expect(paris.a.codes).toEqual(['ORY']);
+    expect(paris.both).toEqual(['2027-01-11', '2027-01-18', '2027-01-25']);   // Mondays: AC daily meets TS Monday pattern
+  });
+
+  it('a route row outside the chosen dates is "no flight on these dates", still listed, last', async () => {
+    const r = await computeMeetup(a(), side({ home: 'YYZ', carrier: 'TS' }), env({ ts: [tsRow({ from: 'YYZ', to: 'LIS', validTo: '2027-01-05' })] }));
+    expect(place(r, 'LIS')).toMatchObject({ tier: 3, b: { kind: 'none' } });
+  });
+
+  it('timed and pattern rows give exact days; route rows do not', async () => {
+    const ts = [
+      tsRow({ from: 'YUL', to: 'BCN', confidence: 'timed', days: '2', flight: 'TS260', dep: '21:00', arr: '09:30', arrDay: 1 }),
+      tsRow({ from: 'YYZ', to: 'BCN', confidence: 'pattern', days: '26' }),
+      tsRow({ from: 'YUL', to: 'FAO' }), tsRow({ from: 'YYZ', to: 'FAO' }),
+    ];
+    const r = await computeMeetup(side({ carrier: 'TS' }), side({ home: 'YYZ', carrier: 'TS' }), env({ ts }));
+    expect(place(r, 'BCN').a).toMatchObject({ kind: 'days', conf: 'timed', days: ['2027-01-12', '2027-01-19'] });
+    expect(place(r, 'BCN').b).toMatchObject({ kind: 'days', conf: 'day' });
+    expect(place(r, 'BCN').both).toEqual(['2027-01-12', '2027-01-19']);
+    expect(place(r, 'FAO')).toMatchObject({ tier: 1, both: [] });
+    expect(keys(r)).toEqual(['BCN', 'FAO']);
+  });
+
+  it('meeting at someone\'s home city: they stay, the other flies', async () => {
+    setScheduleSource([...ROUTES, route('YYZ', 'YUL', rec('AC400', '08:00', '09:15')), route('YUL', 'YYZ', rec('AC401', '18:00', '19:20'))]);
+    const r = await computeMeetup(a(), b(), env());
+    const atYyz = place(r, 'YYZ');
+    expect(atYyz.host).toBe('b');
+    expect(atYyz.b.kind).toBe('home');
+    expect(atYyz.a.kind).toBe('days');
+    expect(atYyz.both).toEqual(atYyz.a.days);
+    expect(place(r, 'YUL').host).toBe('a');
+    expect(r.places.slice(-2).map(p => p.host)).toEqual(['a', 'b']);   // the home-city meetings come after the places both fly to
+    // The same city never lists itself: both at YUL and YTZ/YYZ is one city.
+    const same = await computeMeetup(side({ home: 'YYZ' }), side({ home: 'YTZ' }), env());
+    expect(same.places.some(p => p.host)).toBe(false);
+  });
+
+  it('a window past the published schedules is clipped to them, so a shared place does not vanish', async () => {
+    const r = await computeMeetup(side({ from: '2027-03-20', to: '2027-06-30' }), b(), env());
+    expect(r.why).toBeNull();
+    expect(r.to).toBe('2027-03-31');
+    expect(keys(r)).toContain('LIS');
+  });
+
+  it('says why there is nothing: past dates, beyond the schedules, Air Transat not loaded', async () => {
+    expect((await computeMeetup(side({ from: '2026-11-01', to: '2026-11-20' }), b(), env())).why).toBe('pastWindow');
+    const far = side({ from: '2028-01-11', to: '2028-01-25' });
+    expect((await computeMeetup(far, { ...far, home: 'YYZ' }, env())).why).toBe('outsideData');
+    expect((await computeMeetup(side({ carrier: 'TS' }), side({ carrier: 'TS', home: 'YYZ' }), env({ tsFailed: true }))).why).toBe('tsUnavailable');
+    expect((await computeMeetup(side({ home: 'YUL' }), side({ home: 'SYD' }), env())).why).toBeNull();
+  });
+
+  it('cuts a very long window, caps the list and stops at the time budget', async () => {
     const wide = side({ from: '2027-01-01', to: '2027-03-31' });
-    const r = await computeMeetup(wide, side({ ...wide, home: 'YYZ' }), env());
+    const r = await computeMeetup(wide, { ...wide, home: 'YYZ' }, env());
     expect(r.clamped).toBe(true);
-    for (const d of r.dests) for (const w of d.windows) expect(w.end <= '2027-02-14').toBe(true);
-    expect(MAX_WINDOW_DAYS).toBe(45);
+    expect(MAX_WINDOW_DAYS).toBe(60);
+    expect(r.to <= '2027-03-01').toBe(true);
+    expect((await computeMeetup(a(), b(), env({ maxResults: 1 }))).places).toHaveLength(1);
     let t = 0;
-    const slow = await computeMeetup(side(), side({ home: 'YYZ' }), env({ budgetMs: 5, now: () => (t += 10) }));
+    const slow = await computeMeetup(a(), b(), env({ budgetMs: 15, now: () => (t += 10) }));
     expect(slow.truncated).toBe(true);
+    expect(slow.scanned).toBeLessThan(slow.candidates);
+    expect(slow.scanned).toBeGreaterThan(0);
   });
 
   it('never offers days before today', async () => {
     const r = await computeMeetup(side({ from: '2026-12-01', to: '2027-01-05' }), side({ home: 'YYZ', from: '2026-12-01', to: '2027-01-05' }), env({ today: '2027-01-02' }));
-    for (const d of r.dests) for (const w of d.windows) expect(w.start >= '2027-01-02').toBe(true);
+    for (const p of r.places) for (const d of [...p.a.days, ...p.b.days]) expect(d >= '2027-01-02').toBe(true);
   });
 
-  it('a person with no shared airline gets no matches', async () => {
-    const r = await computeMeetup(side({ carrier: 'TS' }), side({ home: 'YYZ' }), env());
-    expect(r.dests).toEqual([]);   // no Air Canada + Air Transat mixing: a TS person and an AC person share no flights
+  it('reachCities reads Air Transat rows in either direction, and a connection over a hub for Air Canada', () => {
+    expect([...reachCities(side({ carrier: 'TS' }), [tsRow({ from: 'FAO', to: 'YUL' }), tsRow({ from: 'YUL', to: 'ORY' })])].sort()).toEqual(['CDG', 'FAO']);
+    expect([...reachCities(side(), [])].sort()).toEqual(['CUN', 'LIS', 'NCE']);
+  });
+});
+
+describe('computeDetail', () => {
+  it('lists flights for each person and the stays that fit the nights', async () => {
+    const d = await computeDetail(side({ minNights: 3 }), side({ home: 'YYZ', minNights: 3 }), 'a', 'LIS', undefined, env());
+    expect(d.windows[0].nights).toBeGreaterThanOrEqual(3);
+    expect(d.windows[0].a.out[0].legs[0].flight).toBe('AC880');
+    expect(d.windows[0].b.out[0].legs[0].flight).toBe('AC900');
+    expect(d.a.out[0].date).toBe('2027-01-12');   // the 21:00 flight lands the next day
+    expect(d.solo).toBeTruthy();
+  });
+
+  it('with a route-only Air Transat person: season-level flights, my own trip still addable', async () => {
+    setScheduleSource([...ROUTES, route('YUL', 'CDG', rec('AC870', '21:00', '10:00')), route('CDG', 'YUL', rec('AC871', '12:00', '14:00'))]);
+    const d = await computeDetail(side(), side({ home: 'YYZ', carrier: 'TS' }), 'a', 'CDG', undefined, env({ ts: [tsRow({ from: 'YYZ', to: 'CDG' })] }));
+    expect(d.windows.length).toBeGreaterThan(0);
+    expect(d.windows[0].conf).toBe('season');
+    expect(d.b.out[0].trips[0].legs[0]).toMatchObject({ carrier: 'TS', flight: null, conf: 'season' });
+    expect(d.solo?.a.out[0].legs[0].flight).toBe('AC870');
+  });
+
+  it('a host stays, the visitor flies', async () => {
+    setScheduleSource([...ROUTES, route('YYZ', 'YUL', rec('AC400', '08:00', '09:15')), route('YUL', 'YYZ', rec('AC401', '18:00', '19:20'))]);
+    const d = await computeDetail(a(), b(), 'a', 'YYZ', 'b', env());
+    expect(d.windows[0].a.out[0].legs[0].flight).toBe('AC401');
+    expect(d.windows[0].b.stays).toBe(true);
+    expect(d.b.stays).toBe(true);
   });
 });
 
@@ -168,8 +269,10 @@ describe('stayWindows', () => {
 });
 
 describe('one airline per person', () => {
-  it('never mixes carriers inside a person\'s round trip, in any window', async () => {
-    // YUL -> BCN has both an Air Canada and an Air Transat service; a TS person only ever sees TS, an AC person only AC.
+  it('a link or store holding two airlines is not a side', () => {
+    expect(sanitizeSide({ ...side(), carrier: 'AC,TS' })).toBeNull();
+  });
+  it('never mixes carriers inside a person\'s details', async () => {
     setScheduleSource([...ROUTES, route('YUL', 'BCN', rec('AC60', '20:00', '08:00')), route('BCN', 'YUL', rec('AC61', '11:00', '13:00'))]);
     const ts = [
       tsRow({ from: 'YUL', to: 'BCN', confidence: 'timed', days: '1234567', flight: 'TS260', dep: '18:30', arr: '07:40', arrDay: 1 }),
@@ -178,103 +281,11 @@ describe('one airline per person', () => {
       tsRow({ from: 'BCN', to: 'YYZ', confidence: 'timed', days: '1234567', flight: 'TS263', dep: '09:30', arr: '12:30', arrDay: 0 }),
     ];
     for (const carrier of ['AC', 'TS'] as const) {
-      const r = await computeMeetup(side({ carrier }), side({ carrier, home: 'YYZ' }), env({ ts }));
-      for (const d of r.dests) for (const w of d.windows) for (const part of [w.a, w.b]) {
-        if (part.stays) continue;
+      const d = await computeDetail(side({ carrier }), side({ carrier, home: 'YYZ' }), 'a', 'BCN', undefined, env({ ts }));
+      for (const w of d.windows) for (const part of [w.a, w.b]) {
         const used = new Set([...part.out, ...part.back].flatMap(t => t.legs.map(l => l.carrier)));
-        expect([...used], `${d.dest} ${w.start}`).toEqual([carrier]);
+        expect([...used]).toEqual([carrier]);
       }
-    }
-    const tsRes = await computeMeetup(side({ carrier: 'TS' }), side({ carrier: 'TS', home: 'YYZ' }), env({ ts }));
-    expect(tsRes.dests.map(d => d.dest)).toEqual(['BCN']);
-    expect(tsRes.dests[0].windows[0].a.out[0].legs[0].flight).toBe('TS260');
-  });
-
-  it('a link or store holding two airlines is not a side', () => {
-    expect(sanitizeSide({ ...side(), carrier: 'AC,TS' })).toBeNull();
-  });
-});
-
-describe('meet at the other person\'s home airport', () => {
-  it('lists each home the other can fly to and back from, with only the visitor flying', async () => {
-    const a = side(), b = side({ home: 'YYZ' });
-    setScheduleSource([...ROUTES, route('YYZ', 'YUL', rec('AC400', '08:00', '09:15')), route('YUL', 'YYZ', rec('AC401', '18:00', '19:20'))]);
-    expect(hostDests(a, b, [])).toEqual([{ dest: 'YUL', host: 'a' }, { dest: 'YYZ', host: 'b' }]);
-    const r = await computeMeetup(a, b, env());
-    const atYyz = r.dests.find(d => d.dest === 'YYZ')!;
-    expect(atYyz.host).toBe('b');
-    const w = atYyz.windows[0];
-    expect(w.a.out[0].legs[0].flight).toBe('AC401');     // the visitor (a) flies YUL -> YYZ
-    expect(w.b.stays).toBe(true);                          // the host stays
-    expect(w.b.out).toEqual([]);
-    expect(w.nights).toBeGreaterThanOrEqual(2);
-    expect(r.dests.find(d => d.dest === 'YUL')!.host).toBe('a');
-  });
-
-  it('is not offered when the visitor cannot fly both ways, or both live at the same airport', async () => {
-    expect(hostDests(side(), side({ home: 'YUL' }), [])).toEqual([]);
-    const r = await computeMeetup(side(), side({ home: 'YYZ' }), env());
-    expect(r.dests.some(d => d.host)).toBe(false);   // ROUTES has no YUL<->YYZ flights
-  });
-
-  it('a TS visitor reaches a TS host\'s home only over TS rows', () => {
-    const ts = [tsRow({ from: 'YUL', to: 'YYZ' }), tsRow({ from: 'YYZ', to: 'YUL' })];
-    expect(hostDests(side({ carrier: 'TS' }), side({ home: 'YYZ', carrier: 'TS' }), ts)).toHaveLength(2);
-    expect(hostDests(side({ carrier: 'TS' }), side({ home: 'YYZ', carrier: 'AC' }), ts)).toEqual([{ dest: 'YYZ', host: 'b' }]);   // only the visitor's airline matters, not the host's
-  });
-});
-
-describe('why there is nothing', () => {
-  it('says when the Air Transat file could not be loaded (not "no match")', async () => {
-    const r = await computeMeetup(side({ carrier: 'TS' }), side({ carrier: 'TS', home: 'YYZ' }), env({ tsFailed: true }));
-    expect(r.why).toBe('tsUnavailable');
-  });
-  it('says when a whole window is in the past', async () => {
-    const r = await computeMeetup(side({ from: '2026-12-01', to: '2026-12-20' }), side({ home: 'YYZ' }), env());
-    expect(r.why).toBe('pastWindow');
-  });
-  it('says when the window is beyond the published schedules', async () => {
-    const r = await computeMeetup(side({ from: '2028-01-11', to: '2028-01-25' }), side({ home: 'YYZ', from: '2028-01-11', to: '2028-01-25' }), env());
-    expect(r.why).toBe('outsideData');
-    expect(r.dests).toEqual([]);
-  });
-  it('plain no-match has no reason', async () => {
-    const r = await computeMeetup(side({ from: '2027-01-11', to: '2027-01-14', minNights: 4 }), side({ home: 'YYZ', from: '2027-01-11', to: '2027-01-14', minNights: 4 }), env());
-    expect(r.why).toBeNull();
-  });
-});
-
-describe('scan order, budget and options', () => {
-  it('scans the most served places first, so a budget cut does not just drop the alphabet\'s tail', async () => {
-    let t = 0;
-    const r = await computeMeetup(side(), side({ home: 'YYZ' }), env({ budgetMs: 15, now: () => (t += 10) }));
-    expect(r.truncated).toBe(true);
-    expect(r.scanned).toBeLessThan(r.candidates);
-    expect(r.scanned).toBeGreaterThan(0);
-  });
-  it('counts distinct date combinations once', async () => {
-    const r = await computeMeetup(side(), side({ home: 'YYZ' }), env());
-    for (const d of r.dests) {
-      const keys = new Set<string>();
-      for (const w of d.windows) keys.add(`${w.a.arrive}|${w.a.leave}|${w.b.arrive}|${w.b.leave}`);
-      expect(d.count).toBeGreaterThanOrEqual(keys.size);
-    }
-  });
-  it('offers season-level (route only) options on at most a week of days', async () => {
-    const rt = tsRow({ from: 'YUL', to: 'FAO' }), back = tsRow({ from: 'FAO', to: 'YUL' });
-    const rt2 = tsRow({ from: 'YYZ', to: 'FAO' }), back2 = tsRow({ from: 'FAO', to: 'YYZ' });
-    const r = await computeMeetup(side({ carrier: 'TS', maxNights: 14 }), side({ carrier: 'TS', home: 'YYZ', maxNights: 14 }), env({ ts: [rt, back, rt2, back2] }));
-    const fao = r.dests.find(d => d.dest === 'FAO')!;
-    expect(MAX_SEASON_DAYS).toBe(7);
-    const days = new Set(fao.windows.flatMap(w => [w.a.arrive, w.a.leave]));
-    expect(days.size).toBeLessThanOrEqual(2 * MAX_SEASON_DAYS);
-  });
-  it('a +1 overnight arrival counts as arriving the next local day, and a return that lands after the window is dropped', async () => {
-    const r = await computeMeetup(side({ from: '2027-01-11', to: '2027-01-14', minNights: 1 }), side({ home: 'YYZ', from: '2027-01-11', to: '2027-01-14', minNights: 1 }), env());
-    const lis = r.dests.find(d => d.dest === 'LIS')!;
-    for (const w of lis.windows) {
-      expect(w.start > '2027-01-11').toBe(true);                 // leaving the 11th at 21:00 lands the 12th
-      for (const t of [...w.a.back, ...w.b.back]) expect(t.arrDate <= '2027-01-14').toBe(true);
     }
   });
 });

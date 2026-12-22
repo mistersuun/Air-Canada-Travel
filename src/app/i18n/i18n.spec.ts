@@ -28,6 +28,8 @@ const SAME_IN_FRENCH: ReadonlySet<string> = new Set<MsgKey>([
   'today.mode.train', 'passes.add.photo', 'passes.add.pdf', 'passes.add.date',
   'files.photos', 'files.photo', 'files.note', 'files.meta.pdfPages', 'files.meta.pdf', 'files.meta.photo', 'files.cat.photos', 'files.cat.notes',
   'calendar.prov.ON', 'calendar.prov.AB', 'calendar.prov.MB', 'flight.cell.date', 'flight.viaPlace', 'map.sort.distance', 'map.count', 'share.mode.train', 'share.trip.tabImage',
+  // Meet up city names that read the same in both languages but are listed so the English side is spelled properly (Mérida, New York).
+  'data.airport.MID', 'data.airport.JFK', 'data.airport.FCO', 'data.airport.MXP', 'data.airport.MUC', 'data.airport.NAP', 'data.airport.PRG', 'data.airport.HND', 'data.airport.EZE', 'data.airport.IST',
 ]);
 
 afterEach(() => setLocale('en'));

@@ -22,6 +22,13 @@ export const EXTRA_AIRPORTS: Record<string, { name: string; tz: string; country:
   CPT: { name: 'Cape Town', tz: 'Africa/Johannesburg', country: 'South Africa', lat: -33.97, lng: 18.6 },
   NBO: { name: 'Nairobi', tz: 'Africa/Nairobi', country: 'Kenya', lat: -1.32, lng: 36.93 },
   CMB: { name: 'Colombo', tz: 'Asia/Colombo', country: 'Sri Lanka', lat: 7.18, lng: 79.88 },
+  // Air Transat's timed flights (public/data/transat.json) need the airport's own zone: without it the times fall back to UTC.
+  IST: { name: 'Istanbul', tz: 'Europe/Istanbul', country: 'Türkiye', lat: 41.26, lng: 28.74 },
+  LPA: { name: 'Gran Canaria', tz: 'Atlantic/Canary', country: 'Spain', lat: 27.93, lng: -15.39 },
+  BHX: { name: 'Birmingham', tz: 'Europe/London', country: 'United Kingdom', lat: 52.45, lng: -1.75 },
+  FAO: { name: 'Faro', tz: 'Europe/Lisbon', country: 'Portugal', lat: 37.01, lng: -7.97 },
+  AGA: { name: 'Agadir', tz: 'Africa/Casablanca', country: 'Morocco', lat: 30.32, lng: -9.41 },
+  TIA: { name: 'Tirana', tz: 'Europe/Tirane', country: 'Albania', lat: 41.41, lng: 19.72 },
 };
 
 const DEST_BY_CODE = new Map<string, Destination>(DESTINATIONS.map(d => [d.code, d]));
